@@ -2,7 +2,7 @@
 
 Export AI harness chats to plain Markdown and JSON files on disk — one file pair per session, organised by harness, with attachments copied alongside.
 
-The tool reads harness session stores read-only. It never writes back to a harness, never imports conversations into another harness, and never needs an API key.
+The tool reads harness session stores read-only, except for the explicit `ai-export noise delete` command. It never writes back to a harness otherwise, never imports conversations into another harness, and never needs an API key.
 
 ## Why
 
@@ -23,11 +23,18 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 ./zig-out/bin/ai-export                      # export everything into ~/Documents/AI
 ./zig-out/bin/ai-export --output=~/Documents/AI --harness=opencode
 ./zig-out/bin/ai-export --version
+./zig-out/bin/ai-export noise list               # review noise in both sources (default)
+./zig-out/bin/ai-export noise list --from-harness  # review only the harness side
+./zig-out/bin/ai-export noise delete --from-harness --from-export
 ```
 
 Options: `--output=<dir>` changes the destination; `--harness=<id>` limits the run to one harness; `--import-archives` rebuilds from all installed harness stores **and** every archive under `archives/` (a single full rebuild, with harness directories deleted first); `--no-title-generation` skips `fm respond` summaries; `--archive=<path>` ingests an ad-hoc external export (repeatable); `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` cookie from the environment; `--kagi-share=<id>` fetches one public Kagi share; `--include-noise` keeps agent-detect fixtures-capture sessions; `--dry-run` reports without writing; `--help` prints all options.
 
-Agent-detect noise is filtered out by default. The capture phrase `in the current working directory and report the result` appears in both the static `capture_prompt` (`src/dev/dev.zig`) and the daemon's dynamic absolute-path variant — 164 absolute-path examples were found in the existing exports — and all 547 `<prompt>` invocations in `fixtures/index.json` resolve to one of those two. Only that capture instruction is filtered. Repeated short tasks such as `Reply with the single word: PONG` and `Translate humanist to/from Indonesian` are **not** filtered — they are ordinary conversations and go through consolidation instead.
+Agent-detect noise is filtered out of exports by default. It matches the fixture-capture instructions (`agent-detect-dev fixtures capture`, `agent-detect fixtures capture`) and the repeated short probes (`reply with exactly`, `reply with the single word pong`, `reply ok`), case-insensitively in user messages. Other short tasks such as `Translate humanist to/from Indonesian` are ordinary conversations and go through consolidation.
+
+Run `ai-export noise list` first. It groups matching sessions into **in our export and the harness**, **only in our export**, and **only in our harness**, with space-aligned columns (at least two spaces between columns): `harness  session id  cwd  keyword  N prompts  N responses  command to show session  command to delete session`. The show command is ready to run, e.g. `crush session show <id> --cwd <cwd>` (Crush keeps sessions in project-local stores). It considers both sources by default; pass `--from-harness` and/or `--from-export` to narrow what it reports.
+
+After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order); Goose uses its single `session remove --regex` call where possible (`opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`, `goose session remove`); harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available. Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
 
 Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Branch message pages are keyed by branch id, revision time and message count, so revived or extended threads refetch automatically; attachments are keyed by URL. If a request fails, the newest cached raw response for that endpoint is reused instead of dropping the data. The cache is preserved by `--purge`.
 
@@ -74,7 +81,7 @@ Within a harness, exact copies collapse and an older transcript that is containe
 
 ## Safety
 
-Harness stores are opened read-only. The only writes are under the chosen output directory, and generated files there are disposable. Harness data is never deleted, moved, or rewritten.
+Harness stores are never written to directly. `ai-export noise delete --from-harness` only invokes the harness's own delete API for noise sessions listed by `ai-export noise list`; harnesses without an API are left alone. All other harness data is never deleted, moved, or rewritten. Generated files under the output directory are disposable.
 
 <!-- LICENSE/ -->
 

@@ -15,12 +15,16 @@ const normalize = @import("lib/normalize.zig");
 const archives = @import("lib/archives.zig");
 const dedupe = @import("lib/dedupe.zig");
 const kagi = @import("lib/kagi.zig");
+const noise = @import("lib/noise.zig");
+const prune = @import("lib/prune.zig");
 
 pub const usage =
     \\ai-export — export harness chats to Markdown and JSON files
     \\
     \\usage:
     \\  ai-export [options]
+    \\  ai-export noise list       list agent-detect noise sessions in harness stores
+    \\  ai-export noise delete     delete those noise sessions from the harnesses
     \\
     \\options:
     \\  --output=<dir>     output directory (default: ~/Documents/AI)
@@ -40,6 +44,25 @@ pub const usage =
     \\  <harness>/yyyy-mm-dd hh-mm - <session-id> - <title>.md
     \\  <harness>/yyyy-mm-dd hh-mm - <session-id> - <title>.json
     \\  <harness>/attachments/yyyy-mm-dd hh-mm - <session-id> - <attachment>.<ext>
+    \\
+;
+
+pub const noise_usage =
+    \\ai-export noise — list or delete agent-detect noise sessions in harness stores
+    \\
+    \\usage:
+    \\  ai-export noise list [--from-harness] [--from-export] [--harness=<id>] [--output=<dir>]
+    \\  ai-export noise delete (--from-harness | --from-export) [--harness=<id>] [--output=<dir>]
+    \\
+    \\  list    group sessions into: in both, only in export, only in harness
+    \\  delete  remove noise from the sources named by --from-harness / --from-export
+    \\
+    \\options:
+    \\  --from-harness   include harness stores (list defaults to both sources)
+    \\  --from-export    include the export directory (delete requires one or both)
+    \\  --harness=<id>   limit to one harness
+    \\  --output=<dir>   export directory (default: ~/Documents/AI)
+    \\  --help           show this help
     \\
 ;
 
@@ -140,28 +163,403 @@ fn generateTitle(a: std.mem.Allocator, io: std.Io, cache: *std.StringHashMap([]c
     return title;
 }
 
-fn isAgentDetectNoise(a: std.mem.Allocator, session: model.Session) bool {
-    const patterns = [_][]const u8{
-        "in the current working directory and report the result",
-        "agent-detect-dev fixtures capture",
-        "agent-detect fixtures capture",
-        "reply with exactly pong",
-        "reply with the single word pong",
-        "reply with exactly rxok",
-    };
-    const exact = [_][]const u8{"reply ok"};
-    for (session.messages) |message| {
-        if (!std.mem.eql(u8, message.role, "user")) continue;
-        const lowered = std.ascii.allocLowerString(a, message.content) catch continue;
-        for (patterns) |pattern| {
-            if (std.mem.indexOf(u8, lowered, pattern) != null) return true;
+fn oneLine(a: std.mem.Allocator, text: []const u8, limit: usize) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    for (text) |c| {
+        if (out.items.len >= limit) break;
+        try out.append(a, if (c == '\n' or c == '\r' or c == '\t') ' ' else c);
+    }
+    if (text.len > limit) try out.appendSlice(a, "...");
+    return out.toOwnedSlice(a);
+}
+
+fn collectNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, only: []const u8) !std.ArrayList(prune.Candidate) {
+    return prune.collect(a, io, home, only, true) catch |err| {
+        if (err == error.SqliteUnavailable) {
+            writeErr(io, "sqlite3 is not installed — database-backed harnesses were skipped\n");
+            return prune.collect(a, io, home, only, false);
         }
-        const trimmed = std.mem.trim(u8, lowered, " \t\r\n");
-        for (exact) |word| {
-            if (std.mem.eql(u8, trimmed, word)) return true;
+        return err;
+    };
+}
+
+const NoiseAction = enum { none, list, delete };
+
+fn keyOf(a: std.mem.Allocator, harness: []const u8, id: []const u8) ![]const u8 {
+    return std.fmt.allocPrint(a, "{s}\x00{s}", .{ harness, id });
+}
+
+const NoiseWidths = struct {
+    harness: usize,
+    id: usize,
+    cwd: usize,
+    keyword: usize,
+};
+
+fn padRight(a: std.mem.Allocator, text: []const u8, width: usize) ![]const u8 {
+    if (text.len >= width) return text;
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, text);
+    var i = text.len;
+    while (i < width) : (i += 1) try out.append(a, ' ');
+    return out.toOwnedSlice(a);
+}
+
+fn padCount(a: std.mem.Allocator, value: usize, width: usize) ![]const u8 {
+    const raw = try std.fmt.allocPrint(a, "{d}", .{value});
+    if (raw.len >= width) return raw;
+    var out: std.ArrayList(u8) = .empty;
+    var i = raw.len;
+    while (i < width) : (i += 1) try out.append(a, ' ');
+    try out.appendSlice(a, raw);
+    return out.toOwnedSlice(a);
+}
+
+fn shortened(a: std.mem.Allocator, text: []const u8, cap: usize) ![]const u8 {
+    if (text.len <= cap) return text;
+    if (cap <= 3) return text[0..cap];
+    return std.mem.concat(a, u8, &.{ text[0 .. cap - 3], "..." });
+}
+
+fn measureNoise(a: std.mem.Allocator, w: *NoiseWidths, harness: []const u8, id: []const u8, cwd: []const u8, keyword: []const u8) !void {
+    const values = [_][]const u8{
+        try shortened(a, harness, 18),
+        try shortened(a, id, 42),
+        try shortened(a, cwd, 64),
+        try shortened(a, keyword, 56),
+    };
+    const slots = [_]*usize{ &w.harness, &w.id, &w.cwd, &w.keyword };
+    for (values, slots) |value, slot| {
+        if (value.len > slot.*) slot.* = value.len;
+    }
+}
+
+fn writeNoiseLine(a: std.mem.Allocator, io: std.Io, w: NoiseWidths, harness: []const u8, id: []const u8, cwd: []const u8, keyword: []const u8, users: usize, systems: usize, show_command: []const u8) !void {
+    const line = try std.fmt.allocPrint(a, "{s}  {s}  {s}  {s}  {s} prompts  {s} responses  {s}\n", .{
+        try padRight(a, try shortened(a, harness, 18), w.harness),
+        try padRight(a, try shortened(a, id, 42), w.id),
+        try padRight(a, try shortened(a, cwd, 64), w.cwd),
+        try padRight(a, try shortened(a, keyword, 56), w.keyword),
+        try padCount(a, users, 3),
+        try padCount(a, systems, 3),
+        show_command,
+    });
+    writeOut(io, line);
+}
+
+fn writeNoiseHeader(a: std.mem.Allocator, io: std.Io, w: NoiseWidths) !void {
+    const line = try std.fmt.allocPrint(a, "{s}  {s}  {s}  {s}  {s}  {s}  command to show session\n", .{
+        try padRight(a, "harness", w.harness),
+        try padRight(a, "session id", w.id),
+        try padRight(a, "cwd", w.cwd),
+        try padRight(a, "keyword", w.keyword),
+        try padRight(a, "prompts", 8),
+        try padRight(a, "responses", 11),
+    });
+    writeOut(io, line);
+}
+
+var stream_mutex: std.Io.Mutex = .init;
+
+fn streamOut(io: std.Io, text: []const u8) void {
+    stream_mutex.lockUncancelable(io);
+    defer stream_mutex.unlock(io);
+    std.Io.File.stdout().writeStreamingAll(io, text) catch {};
+}
+
+fn streamErr(io: std.Io, text: []const u8) void {
+    stream_mutex.lock();
+    defer stream_mutex.unlock();
+    std.Io.File.stderr().writeStreamingAll(io, text) catch {};
+}
+
+fn streamAction(a: std.mem.Allocator, io: std.Io, w: NoiseWidths, action: []const u8, harness: []const u8, id: []const u8, cwd: []const u8, delete_command: []const u8) void {
+    const line = std.fmt.allocPrint(a, "{s}  {s}  {s}  {s}  {s}\n", .{
+        action,
+        padRight(a, shortened(a, harness, 18) catch harness, w.harness) catch harness,
+        padRight(a, shortened(a, id, 42) catch id, w.id) catch id,
+        shortened(a, cwd, 64) catch cwd,
+        delete_command,
+    }) catch return;
+    streamOut(io, line);
+}
+
+const HarnessResult = struct {
+    harness: []const u8,
+    removed: usize = 0,
+    failed: usize = 0,
+    ignored: usize = 0,
+    out: std.ArrayList(u8) = .empty,
+    err: std.ArrayList(u8) = .empty,
+};
+
+const QueueJob = struct {
+    a: std.mem.Allocator,
+    io: std.Io,
+    candidates: []const prune.Candidate,
+    indices: []const usize,
+    current: []const u8,
+    result: *HarnessResult,
+    widths: NoiseWidths,
+    v2: ?std.StringHashMap(void),
+};
+
+fn appendFmt(a: std.mem.Allocator, buf: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) void {
+    const line = std.fmt.allocPrint(a, fmt, args) catch return;
+    buf.appendSlice(a, line) catch {};
+}
+
+fn actionLine(a: std.mem.Allocator, buf: *std.ArrayList(u8), action: []const u8, w: NoiseWidths, harness: []const u8, id: []const u8, cwd: []const u8, delete_command: []const u8) void {
+    appendFmt(a, buf, "{s}  {s}  {s}  {s}  {s}\n", .{
+        action,
+        padRight(a, shortened(a, harness, 18) catch harness, w.harness) catch harness,
+        padRight(a, shortened(a, id, 42) catch id, w.id) catch id,
+        shortened(a, cwd, 64) catch cwd,
+        delete_command,
+    });
+}
+
+/// One queue per harness: sessions within it are deleted in order, while
+/// different harness queues run in parallel threads.
+fn drainQueue(job: QueueJob) void {
+    const result = job.result;
+    if (std.mem.eql(u8, result.harness, "goose") and job.indices.len > 1) {
+        var ids: std.ArrayList([]const u8) = .empty;
+        for (job.indices) |index| {
+            const candidate = job.candidates[index];
+            if (job.current.len > 0 and std.mem.eql(u8, candidate.session.id, job.current)) {
+                result.ignored += 1;
+                streamAction(job.a, job.io, job.widths, "skipped", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+                continue;
+            }
+            ids.append(job.a, candidate.session.id) catch {};
+        }
+        if (ids.items.len == 0) return;
+        prune.removeIds(job.a, job.io, result.harness, ids.items) catch |err| {
+            if (err == error.NoBatchApi or err == error.ApiUnavailable) {
+                result.ignored += ids.items.len;
+                return;
+            }
+            result.failed += ids.items.len;
+            for (ids.items) |id| streamAction(job.a, job.io, job.widths, "failed", result.harness, id, "", std.fmt.allocPrint(job.a, "goose session remove --session-id {s}", .{id}) catch "");
+            return;
+        };
+        result.removed += ids.items.len;
+        for (ids.items) |id| streamAction(job.a, job.io, job.widths, "deleted", result.harness, id, "", std.fmt.allocPrint(job.a, "goose session remove --session-id {s}", .{id}) catch "");
+        return;
+    }
+    for (job.indices) |index| {
+        const candidate = job.candidates[index];
+        if (std.mem.eql(u8, result.harness, "opencode") and job.v2 != null and !job.v2.?.contains(candidate.session.id)) {
+            result.ignored += 1;
+            streamAction(job.a, job.io, job.widths, "legacy", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+            continue;
+        }
+        if (job.current.len > 0 and std.mem.eql(u8, candidate.session.id, job.current)) {
+            result.ignored += 1;
+            streamAction(job.a, job.io, job.widths, "skipped", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+            continue;
+        }
+        prune.remove(job.a, job.io, candidate) catch |err| {
+            if (err == error.NoDeleteApi or err == error.ApiUnavailable) {
+                result.ignored += 1;
+                continue;
+            }
+            result.failed += 1;
+            streamAction(job.a, job.io, job.widths, "failed", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+            continue;
+        };
+        result.removed += 1;
+        streamAction(job.a, job.io, job.widths, "deleted", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+    }
+}
+
+fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const u8, args: []const []const u8) !u8 {
+    var action: NoiseAction = .none;
+    var only: []const u8 = "";
+    var output: []const u8 = "";
+    var from_harness = false;
+    var from_export = false;
+    for (args) |arg| {
+        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
+            writeOut(io, noise_usage);
+            return 0;
+        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
+            writeOut(io, build_options.version);
+            writeOut(io, "\n");
+            return 0;
+        } else if (std.mem.eql(u8, arg, "list")) {
+            if (action != .none) return error.NoiseActionConflict;
+            action = .list;
+        } else if (std.mem.eql(u8, arg, "delete")) {
+            if (action != .none) return error.NoiseActionConflict;
+            action = .delete;
+        } else if (std.mem.startsWith(u8, arg, "--harness=")) {
+            only = arg["--harness=".len..];
+        } else if (std.mem.startsWith(u8, arg, "--output=")) {
+            output = arg["--output=".len..];
+        } else if (std.mem.eql(u8, arg, "--from-harness")) {
+            from_harness = true;
+        } else if (std.mem.eql(u8, arg, "--from-export")) {
+            from_export = true;
+        } else {
+            writeErr(io, "unrecognised argument: ");
+            writeErr(io, arg);
+            writeErr(io, "\n");
+            writeOut(io, noise_usage);
+            return 2;
         }
     }
-    return false;
+    if (action == .none) {
+        writeOut(io, noise_usage);
+        return 2;
+    }
+    if (action == .delete and !from_harness and !from_export) {
+        writeErr(io, "noise delete requires --from-harness and/or --from-export\n");
+        writeOut(io, noise_usage);
+        return 2;
+    }
+    if (action == .list and !from_harness and !from_export) {
+        from_harness = true;
+        from_export = true;
+    }
+    if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "Documents/AI" });
+
+    var candidates = try collectNoise(a, io, home, only);
+    // The session running this command matched only because its prompt quotes
+    // the noise phrases; it is not agent-detect noise itself.
+    if (current.len > 0) {
+        var ci = candidates.items.len;
+        while (ci > 0) {
+            ci -= 1;
+            if (std.mem.eql(u8, candidates.items[ci].session.id, current)) _ = candidates.orderedRemove(ci);
+        }
+    }
+    const exported = try prune.collectExport(a, io, output, only);
+
+    var export_index = std.StringHashMap(usize).init(a);
+    for (exported.items, 0..) |entry, i| {
+        try export_index.put(try keyOf(a, entry.harness, entry.id), i);
+    }
+    var harness_keys = std.StringHashMap(void).init(a);
+    for (candidates.items) |candidate| {
+        try harness_keys.put(try keyOf(a, candidate.session.harness, candidate.session.id), {});
+    }
+
+    switch (action) {
+        .list => {
+            var both: usize = 0;
+            var export_only: usize = 0;
+            var harness_only: usize = 0;
+
+            var widths = NoiseWidths{ .harness = "harness".len, .id = "session id".len, .cwd = "cwd".len, .keyword = "keyword".len };
+            for (candidates.items) |candidate| {
+                try measureNoise(a, &widths, candidate.session.harness, candidate.session.id, prune.inspectDir(candidate.session), candidate.matched);
+            }
+            for (exported.items) |entry| {
+                try measureNoise(a, &widths, entry.harness, entry.id, entry.cwd, entry.matched);
+            }
+            try writeNoiseHeader(a, io, widths);
+            writeOut(io, "== in our export and the harness ==\n");
+            for (candidates.items) |candidate| {
+                const key = try keyOf(a, candidate.session.harness, candidate.session.id);
+                if (!export_index.contains(key)) continue;
+                both += 1;
+                const shape = noise.shape(candidate.session);
+                const cwd = prune.inspectDir(candidate.session);
+                try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems,
+                    try prune.showCommand(a, candidate.session, cwd));
+            }
+            if (from_export) {
+                writeOut(io, "\n== only in our export ==\n");
+                for (exported.items) |entry| {
+                    const key = try keyOf(a, entry.harness, entry.id);
+                    if (harness_keys.contains(key)) continue;
+                    export_only += 1;
+                    try writeNoiseLine(a, io, widths, entry.harness, entry.id, entry.cwd, entry.matched, entry.users, entry.systems,
+                        try std.fmt.allocPrint(a, "cat {s}", .{entry.json_path}));
+                }
+            }
+            if (from_harness) {
+                writeOut(io, "\n== only in our harness ==\n");
+                for (candidates.items) |candidate| {
+                    const key = try keyOf(a, candidate.session.harness, candidate.session.id);
+                    if (export_index.contains(key)) continue;
+                    harness_only += 1;
+                    const shape = noise.shape(candidate.session);
+                const cwd = prune.inspectDir(candidate.session);
+                try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems,
+                    try prune.showCommand(a, candidate.session, cwd));
+                }
+            }
+            var summary: std.ArrayList(u8) = .empty;
+            try summary.appendSlice(a, try std.fmt.allocPrint(a, "\nnoise list: {d} in both", .{both}));
+            if (from_export) try summary.appendSlice(a, try std.fmt.allocPrint(a, " · {d} only in export", .{export_only}));
+            if (from_harness) try summary.appendSlice(a, try std.fmt.allocPrint(a, " · {d} only in harness", .{harness_only}));
+            try summary.appendSlice(a, "\n");
+            writeOut(io, summary.items);
+            return 0;
+        },
+        .delete => {
+            var removed: usize = 0;
+            var failed: usize = 0;
+            var ignored: usize = 0;
+            var widths = NoiseWidths{ .harness = "harness".len, .id = "session id".len, .cwd = "cwd".len, .keyword = "keyword".len };
+            const v2 = prune.opencodeV2Ids(a, io, home);
+            for (candidates.items) |candidate| {
+                try measureNoise(a, &widths, candidate.session.harness, candidate.session.id, prune.inspectDir(candidate.session), candidate.matched);
+            }
+            for (exported.items) |entry| {
+                try measureNoise(a, &widths, entry.harness, entry.id, entry.cwd, entry.matched);
+            }
+            var results: std.ArrayList(*HarnessResult) = .empty;
+            var threads: std.ArrayList(std.Thread) = .empty;
+            var queues = std.StringHashMap(std.ArrayList(usize)).init(a);
+            for (candidates.items, 0..) |candidate, ci| {
+                const gop = try queues.getOrPut(candidate.session.harness);
+                if (!gop.found_existing) gop.value_ptr.* = .empty;
+                try gop.value_ptr.append(a, ci);
+            }
+            var qit = queues.iterator();
+            while (qit.next()) |entry| {
+                const result = try a.create(HarnessResult);
+                result.* = .{ .harness = entry.key_ptr.* };
+                try results.append(a, result);
+                const job = QueueJob{
+                    .a = a,
+                    .io = io,
+                    .candidates = candidates.items,
+                    .indices = entry.value_ptr.items,
+                    .current = current,
+                    .result = result,
+                    .widths = widths,
+                    .v2 = v2,
+                };
+                try threads.append(a, try std.Thread.spawn(.{}, drainQueue, .{job}));
+            }
+            for (threads.items) |thread| thread.join();
+            for (results.items) |result| {
+                if (result.out.items.len > 0) writeOut(io, result.out.items);
+                if (result.err.items.len > 0) writeErr(io, result.err.items);
+                removed += result.removed;
+                failed += result.failed;
+                ignored += result.ignored;
+            }
+            var tempOut: std.ArrayList(u8) = .empty;
+            if (from_export) {
+                for (exported.items) |entry| {
+                    prune.removeExport(a, io, entry);
+                    removed += 1;
+                    actionLine(a, &tempOut, "deleted", widths, entry.harness, entry.id, entry.cwd, std.fmt.allocPrint(a, "trash {s}", .{entry.json_path}) catch "");
+                }
+            }
+            if (tempOut.items.len > 0) writeOut(io, tempOut.items);
+            writeOut(io, try std.fmt.allocPrint(a, "noise delete: {d} removed, {d} ignored (no delete API), {d} failed\n", .{ removed, ignored, failed }));
+            return if (failed == 0) 0 else 1;
+        },
+        .none => unreachable,
+    }
 }
 
 pub fn main(init: std.process.Init) u8 {
@@ -191,7 +589,16 @@ fn mainInner(init: std.process.Init) !u8 {
     var args = std.process.Args.Iterator.initAllocator(init.minimal.args, a) catch return 1;
     defer args.deinit();
     _ = args.skip();
-    while (args.next()) |arg| {
+    var positional: std.ArrayList([]const u8) = .empty;
+    while (args.next()) |arg| try positional.append(a, arg);
+    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "noise")) {
+        const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
+            writeErr(io, "HOME is not set\n");
+            return 1;
+        };
+        return try runNoise(a, io, home, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
+    }
+    for (positional.items) |arg| {
         if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             writeOut(io, usage);
             return 0;
@@ -306,7 +713,7 @@ fn mainInner(init: std.process.Init) !u8 {
         var i: usize = sessions.items.len;
         while (i > 0) {
             i -= 1;
-            if (isAgentDetectNoise(a, sessions.items[i])) {
+            if (noise.isNoise(a, sessions.items[i])) {
                 _ = sessions.orderedRemove(i);
                 noise_filtered += 1;
             }

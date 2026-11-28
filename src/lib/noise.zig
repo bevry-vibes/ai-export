@@ -1,0 +1,102 @@
+// Unless explicitly acquired and licensed from Licensor under another
+// license, the contents of this file are subject to the Reciprocal Public
+// License ("RPL") Version 1.5, or subsequent versions as allowed by the RPL,
+// and You may not copy or use this file in either source code or executable
+// form, except in compliance with the terms and conditions of the RPL.
+//
+// All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
+
+const std = @import("std");
+const model = @import("model.zig");
+
+/// Patterns, already lowercased and stripped of punctuation so they match
+/// normalized message text.
+const patterns = [_][]const u8{
+    "agentdetectdev fixtures capture",
+    "agentdetect fixtures capture",
+    "reply with exactly",
+    "reply with thesingleword pong",
+};
+const exact = [_][]const u8{"reply ok"};
+
+pub const Shape = struct {
+    messages: usize = 0,
+    users: usize = 0,
+    first_prompt_len: usize = 0,
+    max_prompt_len: usize = 0,
+    systems: usize = 0,
+};
+
+/// Structural facts about a session, reported in the list output for review.
+pub fn shape(session: model.Session) Shape {
+    var out = Shape{};
+    out.messages = session.messages.len;
+    for (session.messages) |message| {
+        if (!std.mem.eql(u8, message.role, "user")) continue;
+        if (out.users == 0) out.first_prompt_len = message.content.len;
+        if (message.content.len > out.max_prompt_len) out.max_prompt_len = message.content.len;
+        out.users += 1;
+    }
+    for (session.messages) |message| {
+        if (!std.mem.eql(u8, message.role, "user")) out.systems += 1;
+    }
+    return out;
+}
+
+/// Lowercase, drop punctuation, collapse whitespace. Used for both the match
+/// and the de-duplication so formatting drift does not create false variants.
+fn normalized(a: std.mem.Allocator, text: []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    for (text) |c| {
+        if (std.ascii.isAlphanumeric(c)) {
+            try out.append(a, std.ascii.toLower(c));
+        } else if (c == ' ' or c == '\t' or c == '\n' or c == '\r') {
+            if (out.items.len > 0 and out.items[out.items.len - 1] != ' ') try out.append(a, ' ');
+        }
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// Match the first user message, then de-duplicate the remaining messages by
+/// normalized content. Noise has no response, or exactly one distinct one.
+pub fn match(a: std.mem.Allocator, session: model.Session) ?[]const u8 {
+    if (session.messages.len == 0) return null;
+    const first = session.messages[0];
+    if (!std.mem.eql(u8, first.role, "user")) return null;
+    const head = normalized(a, first.content) catch return null;
+
+    var found: ?[]const u8 = null;
+    for (patterns) |pattern| {
+        if (std.mem.indexOf(u8, head, pattern) != null) {
+            found = pattern;
+            break;
+        }
+    }
+    if (found == null) {
+        const trimmed = std.mem.trim(u8, head, " ");
+        for (exact) |word| {
+            if (std.mem.eql(u8, trimmed, word)) {
+                found = word;
+                break;
+            }
+        }
+    }
+    if (found == null) return null;
+
+    var seen = std.StringHashMap(void).init(a);
+    var responses: usize = 0;
+    for (session.messages[1..]) |message| {
+        if (!std.mem.eql(u8, message.role, "assistant")) continue;
+        const content = normalized(a, message.content) catch continue;
+        if (content.len == 0) continue;
+        const entry = seen.getOrPut(content) catch continue;
+        if (!entry.found_existing) responses += 1;
+    }
+    if (responses > 1) return null;
+    return found;
+}
+
+pub fn isNoise(a: std.mem.Allocator, session: model.Session) bool {
+    return match(a, session) != null;
+}

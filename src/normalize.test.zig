@@ -11,10 +11,99 @@ const testing = std.testing;
 const model = @import("lib/model.zig");
 const normalize = @import("lib/normalize.zig");
 const dedupe = @import("lib/dedupe.zig");
+const noise = @import("lib/noise.zig");
+const prune = @import("lib/prune.zig");
 
 fn parse(a: std.mem.Allocator, bytes: []const u8) !std.json.Value {
     const parsed = try std.json.parseFromSlice(std.json.Value, a, bytes, .{});
     return parsed.value;
+}
+
+
+fn testSession(harness: []const u8, messages: []const model.Message) model.Session {
+    return .{
+        .id = "ses_test",
+        .harness = harness,
+        .title = "test",
+        .stamp = "test",
+        .source_path = "/tmp/project/.crush/crush.db#ses_test",
+        .messages = messages,
+    };
+}
+
+test "noise matches the normalized first user message" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 1);
+    messages[0] = .{ .role = "user", .content = "Run AGENT-DETECT-DEV FIXTURES CAPTURE in the current working directory" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+}
+
+test "noise ignores a prompt that is not the first message" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 2);
+    messages[0] = .{ .role = "assistant", .content = "hello" };
+    messages[1] = .{ .role = "user", .content = "run agent-detect-dev fixtures capture" };
+    try testing.expectEqual(@as(?[]const u8, null), noise.match(a, testSession("opencode", messages)));
+}
+
+test "noise allows one distinct assistant response but not two" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const one = try a.alloc(model.Message, 3);
+    one[0] = .{ .role = "user", .content = "Reply with exactly: pong" };
+    one[1] = .{ .role = "assistant", .content = "pong" };
+    one[2] = .{ .role = "assistant", .content = "pong" };
+    try testing.expect(noise.match(a, testSession("opencode", one)) != null);
+    const two = try a.alloc(model.Message, 3);
+    two[0] = .{ .role = "user", .content = "Reply with exactly: pong" };
+    two[1] = .{ .role = "assistant", .content = "pong" };
+    two[2] = .{ .role = "assistant", .content = "something else" };
+    try testing.expectEqual(@as(?[]const u8, null), noise.match(a, testSession("opencode", two)));
+}
+
+test "list show commands and harness cwd" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const crush = testSession("crush", &.{});
+    const cwd = prune.inspectDir(crush);
+    try testing.expectEqualStrings("/tmp/project", cwd);
+    try testing.expectEqualStrings("crush session show ses_test --cwd /tmp/project", try prune.showCommand(a, crush, cwd));
+    const opencode = testSession("opencode", &.{});
+    try testing.expectEqualStrings("opencode api GET /api/session/ses_test", try prune.showCommand(a, opencode, ""));
+    const cline = testSession("cline", &.{});
+    try testing.expectEqualStrings("cat /tmp/project/.crush/crush.db#ses_test", try prune.showCommand(a, cline, ""));
+}
+
+test "delete uses harness APIs only and ignores unsupported harnesses" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const oc = prune.apiCommand(a, "opencode", "ses_test", "") orelse unreachable;
+    try testing.expectEqual(@as(usize, 4), oc.len);
+    try testing.expectEqualStrings("opencode", oc[0]);
+    try testing.expectEqualStrings("delete", oc[2]);
+    const cr = prune.apiCommand(a, "crush", "ses_test", "/tmp/project") orelse unreachable;
+    try testing.expectEqual(@as(usize, 6), cr.len);
+    try testing.expectEqualStrings("--cwd", cr[4]);
+    try testing.expectEqualStrings("/tmp/project", cr[5]);
+    try testing.expectEqual(@as(?[]const []const u8, null), prune.apiCommand(a, "claude", "ses_test", ""));
+}
+test "goose batches sessions in one regex call" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const ids = [_][]const u8{ "abc-1", "def-2" };
+    const argv = prune.batchCommand(a, "goose", &ids) orelse unreachable;
+    try testing.expectEqual(@as(usize, 4), argv.len);
+    try testing.expectEqualStrings("remove", argv[2]);
+    try testing.expectEqualStrings("^(abc-1|def-2)$", argv[3]);
+    try testing.expectEqual(@as(?[]const []const u8, null), prune.batchCommand(a, "opencode", &ids));
 }
 
 test "slug collapses punctuation and caps length" {

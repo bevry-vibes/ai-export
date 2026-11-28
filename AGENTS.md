@@ -19,8 +19,8 @@ this process is documented in the upstream repo's [local tweaks pattern](https:/
 
 Build with `./scripts/zig build`, test with `./scripts/zig build test`, and cross-compile with `./scripts/zig build dist` once the pinned compiler wrapper is added. The compiler pin lives in `build.zig.zon`.
 
-Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). This project reads those stores read-only. Never create, modify, or overwrite a harness's config or auth files, and never set API keys.
+Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). All modes read those stores read-only. The explicit `ai-export noise delete --from-harness` command removes noise sessions only by calling each harness's own CLI/API; never write to a harness database or file directly, and skip harnesses without a delete API. Review the set first with `ai-export noise list`. Never create, modify, or overwrite a harness's config or auth files, and never set API keys.
 
 The old Dorothy `ai-sync` command informs *what* this tool does (export conversations), not *how* it is built. Do not copy, port, or vendor that command's TypingMind-to-AnythingLLM importer. This tool only exports harness chats to files; it never imports into another harness.
 
-Output files live under `~/Documents/AI` by default. Generated files are disposable: never delete user data from a harness store, and never write into a harness store.
+Output files live under `~/Documents/AI` by default. Generated files are disposable. Never delete user data from a harness store except through `ai-export noise delete --from-harness` and only via the harness's own API, and never write into a harness store.
