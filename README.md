@@ -34,7 +34,17 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
-**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`. The release binary needs no Zig toolchain.
+**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`; when Desert Ant Title is absent, `session` prints one warning and emits untitled headings instead of failing. Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
+
+**Platform support.** macOS and Linux are exercised in CI; Windows is built and unit-tested in CI, with runtime validation still pending.
+
+| feature | macOS | Linux | Windows | tools and fallbacks |
+| --- | --- | --- | --- | --- |
+| archive export | yes | yes | built | `sqlite3` for SQLite stores; missing `sqlite3` skips those stores with a warning |
+| session transcript | yes | yes | built | `agent-detect`; `gitleaks` + Desert Ant Redact for safety; Desert Ant Title optional (`--no-titles`, automatic warning fallback) |
+| zip archive import | yes | yes | built | none — uses Zig's zip reader |
+| noise delete | yes | yes | built | each harness CLI/API; harnesses without a delete API are skipped |
+| export cleanup | yes | yes | built | `trash` on macOS, `gio trash`/`trash` on Linux; Windows falls back to permanent delete after a warning |
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 

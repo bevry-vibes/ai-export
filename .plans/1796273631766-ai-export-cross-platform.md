@@ -4,7 +4,21 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273631766-ai-export-cross-platform.session.md](1796273631766-ai-export-cross-platform.session.md)
 
-Status: proposal — for review, nothing implemented
+Status: in progress — Linux and macOS paths, tool lookup, zip handling, cleanup, CI matrix, and docs implemented; Windows runtime validation remains
+
+## Progress
+
+- [x] Platform path helpers (`homeDir`, `dataDir`, `configDir`, `localAppDataDir`, `pathEqual`) with fake-environment tests.
+- [x] Harness path audit for Linux and macOS, with per-OS rows and a fixture-style test per store.
+- [x] External tool lookup (`AGENT_DETECT`, `GITLEAKS`, `DESERTANT`, `sqlite3`, `fm`, `curl`, harness CLIs) with PATH and Windows suffix handling.
+- [x] Desert Ant Title absence now warns once and falls back to untitled headings; redaction still fails closed.
+- [x] Zip import uses Zig's `std.zip`; no `unzip` dependency.
+- [x] Cleanup uses `trash` (macOS), `gio trash`/`trash` (Linux), and a warned permanent fallback on Windows; Goose deletes one session per API call with no POSIX shell.
+- [x] Windows console code page set at startup; Windows binaries cross-compile.
+- [x] GitHub Actions test matrix (Ubuntu, macOS, Windows) and a pinned-toolchain cross-compile job.
+- [x] README platform support table and DESIGN updates.
+- [ ] Windows runtime path audit and Title/Redact validation — deferred until a Windows host is available.
+
 
 ## Context
 

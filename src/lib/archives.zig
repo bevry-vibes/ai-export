@@ -10,30 +10,11 @@ const std = @import("std");
 const model = @import("model.zig");
 const normalize = @import("normalize.zig");
 const readers = @import("readers.zig");
+const trash = @import("trash.zig");
 
 const Session = model.Session;
 const Message = model.Message;
 const Stats = readers.Stats;
-
-fn runCapture(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]u8 {
-    var child = std.process.spawn(io, .{ .argv = argv, .stdout = .pipe, .stderr = .ignore }) catch return error.ArchiveToolUnavailable;
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(a);
-    var buf: [8192]u8 = undefined;
-    var reader = child.stdout.?.reader(io, &buf);
-    while (true) {
-        var chunk: [8192]u8 = undefined;
-        const n = reader.interface.readSliceShort(&chunk) catch break;
-        if (n == 0) break;
-        try out.appendSlice(a, chunk[0..n]);
-    }
-    const term = child.wait(io) catch return error.ArchiveToolUnavailable;
-    switch (term) {
-        .exited => |code| if (code != 0) return error.ArchiveUnreadable,
-        else => return error.ArchiveUnreadable,
-    }
-    return out.toOwnedSlice(a);
-}
 
 fn parse(a: std.mem.Allocator, bytes: []const u8) ?std.json.Value {
     const parsed = std.json.parseFromSlice(std.json.Value, a, bytes, .{}) catch return null;
@@ -41,7 +22,7 @@ fn parse(a: std.mem.Allocator, bytes: []const u8) ?std.json.Value {
 }
 
 fn readFile(a: std.mem.Allocator, io: std.Io, path: []const u8) ![]u8 {
-    return std.Io.Dir.cwd().readFileAlloc(io, path, a, @enumFromInt(@as(u64, 128 << 20)));
+    return std.Io.Dir.cwd().readFileAlloc(io, path, a, @fromBackingInt(@intCast(@as(u64, 128 << 20))));
 }
 
 fn addSession(a: std.mem.Allocator, io: std.Io, out: *std.ArrayList(Session), stats: *Stats, source: []const u8, harness: []const u8, id_raw: []const u8, title_raw: []const u8, time_raw: []const u8, messages: []const Message) !void {
@@ -163,7 +144,9 @@ fn ingestJson(a: std.mem.Allocator, io: std.Io, bytes: []const u8, source: []con
         if (data == .object) {
             if (data.object.get("chats")) |chats| {
                 if (chats == .array) {
-                    for (chats.array.items) |chat| ingestTypingMindChat(a, io, chat, source, out, stats) catch { stats.failed += 1; };
+                    for (chats.array.items) |chat| ingestTypingMindChat(a, io, chat, source, out, stats) catch {
+                        stats.failed += 1;
+                    };
                     return;
                 }
             }
@@ -172,11 +155,15 @@ fn ingestJson(a: std.mem.Allocator, io: std.Io, bytes: []const u8, source: []con
         const first = value.array.items[0];
         if (first == .object) {
             if (first.object.get("chat_messages") != null) {
-                ingestClaude(a, io, value, source, out, stats) catch { stats.failed += 1; };
+                ingestClaude(a, io, value, source, out, stats) catch {
+                    stats.failed += 1;
+                };
                 return;
             }
             if (first.object.get("mapping") != null or first.object.get("create_time") != null) {
-                ingestChatGpt(a, io, value, source, out, stats) catch { stats.failed += 1; };
+                ingestChatGpt(a, io, value, source, out, stats) catch {
+                    stats.failed += 1;
+                };
                 return;
             }
         }
@@ -215,24 +202,57 @@ fn writeExtracted(a: std.mem.Allocator, io: std.Io, catalog_root: []const u8, ha
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = dest, .data = bytes }) catch {};
 }
 
-fn trashZip(a: std.mem.Allocator, io: std.Io, path: []const u8) void {
-    _ = runCapture(a, io, &.{ "/usr/bin/trash", "-s", path }) catch return;
+fn trashZip(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8) void {
+    trash.remove(a, io, env, path) catch {};
 }
 
-fn trashZipsUnder(a: std.mem.Allocator, io: std.Io, root: []const u8) void {
+fn trashZipsUnder(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, root: []const u8) void {
     var dir = std.Io.Dir.cwd().openDir(io, root, .{ .iterate = true }) catch return;
     defer dir.close(io);
     var it = dir.iterate();
     while (it.next(io) catch null) |entry| {
         const path = std.fmt.allocPrint(a, "{s}/{s}", .{ root, entry.name }) catch continue;
         switch (entry.kind) {
-            .directory => trashZipsUnder(a, io, path),
+            .directory => trashZipsUnder(a, io, env, path),
             .file => {
-                if (std.mem.endsWith(u8, entry.name, ".zip")) trashZip(a, io, path);
+                if (std.mem.endsWith(u8, entry.name, ".zip")) trashZip(a, io, env, path);
             },
             else => {},
         }
     }
+}
+
+/// Read a zip with Zig's own reader, so Windows does not need `unzip`.
+/// Only the JSON members are extracted into the catalogue and, when they carry
+/// conversations, fed to the transcript ingest.
+fn extractZip(a: std.mem.Allocator, io: std.Io, path: []const u8, catalog: []const u8, harness: []const u8, stamp: []const u8, out: *std.ArrayList(Session), stats: *Stats) usize {
+    var file = std.Io.Dir.cwd().openFile(io, path, .{}) catch {
+        stats.failed += 1;
+        return 0;
+    };
+    defer file.close(io);
+    var read_buf: [64 * 1024]u8 = undefined;
+    var reader = file.reader(io, &read_buf);
+    var iterator = std.zip.Iterator.init(&reader) catch {
+        stats.failed += 1;
+        return 0;
+    };
+    var filename_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var extracted: usize = 0;
+    while (iterator.next() catch null) |entry| {
+        const member = entry.getFilename(&reader, &filename_buf, .{ .allow_backslashes = true }) catch continue;
+        if (!std.mem.endsWith(u8, member, ".json")) continue;
+        var allocating = std.Io.Writer.Allocating.init(a);
+        defer allocating.deinit();
+        entry.extractTo(&reader, &allocating.writer) catch continue;
+        const member_bytes = allocating.toOwnedSlice() catch continue;
+        writeExtracted(a, io, catalog, harness, stamp, member, member_bytes);
+        extracted += 1;
+        if (std.mem.indexOf(u8, member, "conversation") != null or std.mem.indexOf(u8, member, "chat") != null) {
+            ingestJson(a, io, member_bytes, std.fmt.allocPrint(a, "{s}::{s}", .{ path, member }) catch path, out, stats);
+        }
+    }
+    return extracted;
 }
 
 fn harnessForPath(path: []const u8) []const u8 {
@@ -306,7 +326,7 @@ pub fn collectFromArchives(a: std.mem.Allocator, io: std.Io, archives_root: []co
     }
 }
 
-pub fn collectArchives(a: std.mem.Allocator, io: std.Io, paths: []const []const u8, out: *std.ArrayList(Session), stats: *Stats, catalog_root: []const u8, trash_enabled: bool) !void {
+pub fn collectArchives(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, paths: []const []const u8, out: *std.ArrayList(Session), stats: *Stats, catalog_root: []const u8, trash_enabled: bool) !void {
     removeLegacyMixed(a, io, catalog_root);
     for (paths) |path| {
         const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch {
@@ -329,13 +349,15 @@ pub fn collectArchives(a: std.mem.Allocator, io: std.Io, paths: []const []const 
             }
             // Extracted exports are catalogued; the transport zips are not
             // needed any more. Trash (recoverable) rather than unlink.
-            if (trash_enabled) trashZipsUnder(a, io, path);
+            if (trash_enabled) trashZipsUnder(a, io, env, path);
             const parent = std.fs.path.dirname(path) orelse "";
             if (parent.len > 0) {
                 const base = std.fs.path.basename(path);
                 const sibling = std.fmt.allocPrint(a, "{s}/{s}.zip", .{ parent, base }) catch "";
                 if (sibling.len > 0) {
-                    if (std.Io.Dir.cwd().statFile(io, sibling, .{})) |_| { if (trash_enabled) trashZip(a, io, sibling); } else |_| {}
+                    if (std.Io.Dir.cwd().statFile(io, sibling, .{})) |_| {
+                        if (trash_enabled) trashZip(a, io, env, sibling);
+                    } else |_| {}
                 }
             }
             continue;
@@ -349,23 +371,8 @@ pub fn collectArchives(a: std.mem.Allocator, io: std.Io, paths: []const []const 
         const folder = try std.fmt.allocPrint(a, "{s} - {s}", .{ stamp, harness });
         const catalog = try std.fs.path.join(a, &.{ catalog_root, folder });
         if (isZip(bytes)) {
-            const listing = runCapture(a, io, &.{ "unzip", "-Z1", path }) catch {
-                stats.failed += 1;
-                continue;
-            };
-            var extracted: usize = 0;
-            var lines = std.mem.splitScalar(u8, listing, '\n');
-            while (lines.next()) |line| {
-                const member = std.mem.trim(u8, line, " \r");
-                if (!std.mem.endsWith(u8, member, ".json")) continue;
-                const member_bytes = runCapture(a, io, &.{ "unzip", "-p", path, member }) catch continue;
-                writeExtracted(a, io, catalog, harness, stamp, member, member_bytes);
-                extracted += 1;
-                if (std.mem.indexOf(u8, member, "conversation") != null or std.mem.indexOf(u8, member, "chat") != null) {
-                    ingestJson(a, io, member_bytes, try std.fmt.allocPrint(a, "{s}::{s}", .{ path, member }), out, stats);
-                }
-            }
-            if (extracted > 0 and trash_enabled) trashZip(a, io, path);
+            const extracted = extractZip(a, io, path, catalog, harness, stamp, out, stats);
+            if (extracted > 0 and trash_enabled) trashZip(a, io, env, path);
         } else {
             catalogFile(a, io, path, catalog, harness, stamp, std.fs.path.basename(path));
             ingestJson(a, io, bytes, path, out, stats);

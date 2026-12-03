@@ -9,6 +9,7 @@
 const std = @import("std");
 const testing = std.testing;
 const model = @import("lib/model.zig");
+const platform = @import("lib/platform.zig");
 const readers = @import("lib/readers.zig");
 const exec = @import("lib/exec.zig");
 
@@ -22,6 +23,8 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
     try tmp.dir.createDirPath(std.testing.io, ".zcode/cli/db");
     const home = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
     const db = try std.fs.path.join(a, &.{ home, ".zcode/cli/db/db.sqlite" });
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", home);
 
     const sql =
         \\CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT NOT NULL, directory TEXT NOT NULL, time_created INTEGER NOT NULL, time_archived INTEGER, time_deleted INTEGER);
@@ -46,7 +49,7 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
 
     var sessions: std.ArrayList(model.Session) = .empty;
     var stats = readers.Stats{};
-    readers.collectSqlSessions(a, std.testing.io, home, &sessions, &stats, "zcode", null, null) catch |err| switch (err) {
+    readers.collectSqlSessions(a, std.testing.io, &env, &sessions, &stats, "zcode", null, null) catch |err| switch (err) {
         error.SqliteUnavailable => return error.SkipZigTest,
         else => return err,
     };
@@ -64,4 +67,143 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
     try testing.expectEqualStrings("assistant", session.messages[1].role);
     try testing.expectEqualStrings("first\nsecond", session.messages[1].content);
     try testing.expectEqualStrings("builtin:zai-coding-plan", session.messages[1].provider);
+}
+
+test "store path audit covers macOS and Linux roots" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", "/home/tester");
+    try env.put("XDG_DATA_HOME", "/home/tester/data");
+    try env.put("XDG_CONFIG_HOME", "/home/tester/config");
+
+    const Expected = struct { harness: []const u8, os: platform.Os, path: []const u8 };
+    const expected = [_]Expected{
+        .{ .harness = "opencode", .os = .linux, .path = "/home/tester/data/opencode/opencode.db" },
+        .{ .harness = "opencode", .os = .macos, .path = "/home/tester/Library/Application Support/opencode/opencode.db" },
+        .{ .harness = "kilo", .os = .linux, .path = "/home/tester/data/kilo/kilo.db" },
+        .{ .harness = "goose", .os = .linux, .path = "/home/tester/data/goose/sessions/sessions.db" },
+        .{ .harness = "anythingllm", .os = .linux, .path = "/home/tester/config/anythingllm-desktop/storage/anythingllm.db" },
+        .{ .harness = "anythingllm", .os = .macos, .path = "/home/tester/Library/Application Support/anythingllm-desktop/storage/anythingllm.db" },
+        .{ .harness = "copilot", .os = .linux, .path = "/home/tester/config/Code/User/globalStorage/github.copilot-chat/session-store.db" },
+        .{ .harness = "copilot", .os = .macos, .path = "/home/tester/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db" },
+        .{ .harness = "zcode", .os = .linux, .path = "/home/tester/.zcode/cli/db/db.sqlite" },
+        .{ .harness = "zcode", .os = .macos, .path = "/home/tester/.zcode/cli/db/db.sqlite" },
+    };
+
+    for (expected) |want| {
+        var found = false;
+        for (readers.sql_specs) |spec| {
+            if (!std.mem.eql(u8, spec.harness, want.harness)) continue;
+            for (spec.paths) |path| {
+                const got = try platform.resolveStorePath(a, &env, want.os, path) orelse continue;
+                if (std.mem.eql(u8, got, want.path)) found = true;
+            }
+        }
+        if (!found) {
+            std.debug.print("missing store path: {s} on {s} -> {s}\n", .{ want.harness, @tagName(want.os), want.path });
+            return error.TestExpectedEqual;
+        }
+    }
+
+    // Every file store row is HOME-relative and therefore resolves on both
+    // audited operating systems.
+    for (readers.file_specs) |spec| {
+        for ([_]platform.Os{ .linux, .macos }) |os| {
+            var resolved = false;
+            for (spec.paths) |path| {
+                if (try platform.resolveStorePath(a, &env, os, path)) |_| resolved = true;
+            }
+            try testing.expect(resolved);
+        }
+    }
+}
+
+fn appendU16(list: *std.ArrayList(u8), a: std.mem.Allocator, value: u16) !void {
+    var buf: [2]u8 = undefined;
+    std.mem.writeInt(u16, &buf, value, .little);
+    try list.appendSlice(a, &buf);
+}
+
+fn appendU32(list: *std.ArrayList(u8), a: std.mem.Allocator, value: u32) !void {
+    var buf: [4]u8 = undefined;
+    std.mem.writeInt(u32, &buf, value, .little);
+    try list.appendSlice(a, &buf);
+}
+
+fn storedZip(a: std.mem.Allocator) ![]u8 {
+    const name = "conversations.json";
+    const data =
+        \\{"data":{"chats":[{"id":"zip-chat-1","chatTitle":"Zip archive chat","messages":[{"role":"user","content":"hello from a zip"}]}]}}
+    ;
+    var zip: std.ArrayList(u8) = .empty;
+    try appendU32(&zip, a, 0x04034b50);
+    try appendU16(&zip, a, 20);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU32(&zip, a, 0);
+    try appendU32(&zip, a, data.len);
+    try appendU32(&zip, a, data.len);
+    try appendU16(&zip, a, name.len);
+    try appendU16(&zip, a, 0);
+    try zip.appendSlice(a, name);
+    try zip.appendSlice(a, data);
+
+    const central_offset = zip.items.len;
+    try appendU32(&zip, a, 0x02014b50);
+    try appendU16(&zip, a, 20);
+    try appendU16(&zip, a, 20);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU32(&zip, a, 0);
+    try appendU32(&zip, a, data.len);
+    try appendU32(&zip, a, data.len);
+    try appendU16(&zip, a, name.len);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU32(&zip, a, 0);
+    try appendU32(&zip, a, 0);
+    try zip.appendSlice(a, name);
+    const central_size = zip.items.len - central_offset;
+
+    try appendU32(&zip, a, 0x06054b50);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 0);
+    try appendU16(&zip, a, 1);
+    try appendU16(&zip, a, 1);
+    try appendU32(&zip, a, @intCast(central_size));
+    try appendU32(&zip, a, @intCast(central_offset));
+    try appendU16(&zip, a, 0);
+    return zip.toOwnedSlice(a);
+}
+
+test "zip archives import without unzip" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const zip_bytes = try storedZip(a);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "export.zip", .data = zip_bytes });
+    const path = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..], "export.zip" });
+    const catalog = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..], "catalog" });
+
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", "/home/tester");
+    var sessions: std.ArrayList(model.Session) = .empty;
+    var stats = readers.Stats{};
+    try @import("lib/archives.zig").collectArchives(a, std.testing.io, &env, &.{path}, &sessions, &stats, catalog, false);
+
+    try testing.expectEqual(@as(usize, 1), sessions.items.len);
+    try testing.expectEqualStrings("zip-chat-1", sessions.items[0].id);
+    try testing.expectEqualStrings("Zip archive chat", sessions.items[0].title);
+    try testing.expectEqual(@as(usize, 1), sessions.items[0].messages.len);
+    try testing.expectEqualStrings("hello from a zip", sessions.items[0].messages[0].content);
 }

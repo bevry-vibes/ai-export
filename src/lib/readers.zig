@@ -9,7 +9,9 @@
 const std = @import("std");
 const model = @import("model.zig");
 const normalize = @import("normalize.zig");
+const platform = @import("platform.zig");
 const progress = @import("progress.zig");
+const tool = @import("tool.zig");
 
 const Session = model.Session;
 const Message = model.Message;
@@ -17,29 +19,31 @@ const Attachment = model.Attachment;
 
 pub const FileSpec = struct {
     harness: []const u8,
-    root: []const u8, // relative to HOME
+    paths: []const platform.StorePath,
     suffix: []const u8,
     jsonl: bool,
 };
 
 /// Session stores whose layout follows agent-detect's discovery paths.
 /// New harnesses are one row here plus (at most) a message-shape case in normalize.zig.
+/// Windows rows are the paths agent-detect already documents; Linux rows use the
+/// platform data/config roots so XDG overrides work.
 pub const file_specs = [_]FileSpec{
-    .{ .harness = "cline", .root = ".cline/data/sessions", .suffix = ".json", .jsonl = false },
-    .{ .harness = "codewhale", .root = ".codewhale/sessions", .suffix = ".json", .jsonl = false },
-    .{ .harness = "dsh", .root = ".dsh/sessions", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "dsh", .root = ".dsh/sessions", .suffix = ".jsonl.zstd", .jsonl = true },
-    .{ .harness = "autoclaw", .root = ".openclaw-autoclaw/agents", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "codex", .root = ".codex/sessions", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "claude", .root = ".claude/projects", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "pi", .root = ".pi/agent/sessions", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "qwen", .root = ".qwen/projects", .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "reasonix", .root = ".reasonix/projects", .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "cline", .paths = &.{.{ .location = .home, .relative = ".cline/data/sessions" }}, .suffix = ".json", .jsonl = false },
+    .{ .harness = "codewhale", .paths = &.{.{ .location = .home, .relative = ".codewhale/sessions" }}, .suffix = ".json", .jsonl = false },
+    .{ .harness = "dsh", .paths = &.{.{ .location = .home, .relative = ".dsh/sessions" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "dsh", .paths = &.{.{ .location = .home, .relative = ".dsh/sessions" }}, .suffix = ".jsonl.zstd", .jsonl = true },
+    .{ .harness = "autoclaw", .paths = &.{.{ .location = .home, .relative = ".openclaw-autoclaw/agents" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "codex", .paths = &.{.{ .location = .home, .relative = ".codex/sessions" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "claude", .paths = &.{.{ .location = .home, .relative = ".claude/projects" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "pi", .paths = &.{.{ .location = .home, .relative = ".pi/agent/sessions" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "qwen", .paths = &.{.{ .location = .home, .relative = ".qwen/projects" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "reasonix", .paths = &.{.{ .location = .home, .relative = ".reasonix/projects" }}, .suffix = ".jsonl", .jsonl = true },
 };
 
 pub const SqlSpec = struct {
     harness: []const u8,
-    db: []const u8, // relative to HOME (ignored when discover_root is set)
+    paths: []const platform.StorePath,
     sessions_sql: []const u8,
     messages_sql: []const u8, // {s} is replaced with the quoted session id
     discover_root: []const u8 = "",
@@ -239,13 +243,70 @@ const copilot_messages =
 ;
 
 pub const sql_specs = [_]SqlSpec{
-    .{ .harness = "opencode", .db = ".local/share/opencode/opencode.db", .sessions_sql = opencode_sessions, .messages_sql = opencode_messages },
-    .{ .harness = "kilo", .db = ".local/share/kilo/kilo.db", .sessions_sql = kilo_sessions, .messages_sql = kilo_messages },
-    .{ .harness = "zcode", .db = ".zcode/cli/db/db.sqlite", .sessions_sql = zcode_sessions, .messages_sql = zcode_messages },
-    .{ .harness = "anythingllm", .db = "Library/Application Support/anythingllm-desktop/storage/anythingllm.db", .sessions_sql = anythingllm_sessions, .messages_sql = anythingllm_messages },
-    .{ .harness = "goose", .db = ".local/share/goose/sessions/sessions.db", .sessions_sql = goose_sessions, .messages_sql = goose_messages },
-    .{ .harness = "crush", .db = "", .sessions_sql = crush_sessions, .messages_sql = crush_messages, .discover_root = "Projects", .discover_suffix = ".crush/crush.db" },
-    .{ .harness = "copilot", .db = "Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db", .sessions_sql = copilot_sessions, .messages_sql = copilot_messages },
+    .{
+        .harness = "opencode",
+        .paths = &.{
+            .{ .os = .macos, .location = .home, .relative = ".local/share/opencode/opencode.db" },
+            .{ .os = .macos, .location = .data, .relative = "opencode/opencode.db" },
+            .{ .os = .linux, .location = .data, .relative = "opencode/opencode.db" },
+            .{ .os = .windows, .location = .home, .relative = ".local/share/opencode/opencode.db" },
+        },
+        .sessions_sql = opencode_sessions,
+        .messages_sql = opencode_messages,
+    },
+    .{
+        .harness = "kilo",
+        .paths = &.{
+            .{ .os = .macos, .location = .home, .relative = ".local/share/kilo/kilo.db" },
+            .{ .os = .macos, .location = .data, .relative = "kilo/kilo.db" },
+            .{ .os = .linux, .location = .data, .relative = "kilo/kilo.db" },
+            .{ .os = .windows, .location = .home, .relative = ".local/share/kilo/kilo.db" },
+        },
+        .sessions_sql = kilo_sessions,
+        .messages_sql = kilo_messages,
+    },
+    .{
+        .harness = "zcode",
+        .paths = &.{.{ .location = .home, .relative = ".zcode/cli/db/db.sqlite" }},
+        .sessions_sql = zcode_sessions,
+        .messages_sql = zcode_messages,
+    },
+    .{
+        .harness = "anythingllm",
+        .paths = &.{
+            .{ .os = .macos, .location = .data, .relative = "anythingllm-desktop/storage/anythingllm.db" },
+            .{ .os = .linux, .location = .config, .relative = "anythingllm-desktop/storage/anythingllm.db" },
+        },
+        .sessions_sql = anythingllm_sessions,
+        .messages_sql = anythingllm_messages,
+    },
+    .{
+        .harness = "goose",
+        .paths = &.{
+            .{ .os = .macos, .location = .home, .relative = ".local/share/goose/sessions/sessions.db" },
+            .{ .os = .linux, .location = .data, .relative = "goose/sessions/sessions.db" },
+            .{ .os = .windows, .location = .home, .relative = ".local/share/goose/sessions/sessions.db" },
+        },
+        .sessions_sql = goose_sessions,
+        .messages_sql = goose_messages,
+    },
+    .{
+        .harness = "crush",
+        .paths = &.{},
+        .sessions_sql = crush_sessions,
+        .messages_sql = crush_messages,
+        .discover_root = "Projects",
+        .discover_suffix = ".crush/crush.db",
+    },
+    .{
+        .harness = "copilot",
+        .paths = &.{
+            .{ .os = .macos, .location = .data, .relative = "Code/User/globalStorage/github.copilot-chat/session-store.db" },
+            .{ .os = .linux, .location = .config, .relative = "Code/User/globalStorage/github.copilot-chat/session-store.db" },
+        },
+        .sessions_sql = copilot_sessions,
+        .messages_sql = copilot_messages,
+    },
 };
 
 pub const Stats = struct {
@@ -264,17 +325,8 @@ pub const Select = struct {
     cwd: []const u8 = "",
 };
 
-fn trimSeps(path: []const u8) []const u8 {
-    var end = path.len;
-    while (end > 0 and (path[end - 1] == '/' or path[end - 1] == '\\')) end -= 1;
-    return path[0..end];
-}
-
 fn pathEql(a: std.mem.Allocator, left: []const u8, right: []const u8) bool {
-    const l = trimSeps(std.fs.path.resolve(a, &.{left}) catch left);
-    const r = trimSeps(std.fs.path.resolve(a, &.{right}) catch right);
-    if (@import("builtin").os.tag == .windows) return std.ascii.eqlIgnoreCase(l, r);
-    return std.mem.eql(u8, l, r);
+    return platform.pathEqual(a, platform.currentOs(), left, right);
 }
 
 /// Crush keeps a project-local database and no cwd column, so the project root
@@ -320,10 +372,11 @@ fn sqlQuote(a: std.mem.Allocator, raw: []const u8) ![]u8 {
     return out.toOwnedSlice(a);
 }
 
-fn sqliteJson(a: std.mem.Allocator, io: std.Io, db: []const u8, sql: []const u8) ![]u8 {
+fn sqliteJson(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, db: []const u8, sql: []const u8) ![]u8 {
+    const exe = (try tool.find(a, io, env, null, "sqlite3")) orelse return error.SqliteUnavailable;
     const db_z = try a.dupeSentinel(u8, db, 0);
     const sql_z = try a.dupeSentinel(u8, sql, 0);
-    var argv = [_][]const u8{ "sqlite3", "-json", "-batch", db_z, sql_z };
+    var argv = [_][]const u8{ exe, "-json", "-batch", db_z, sql_z };
     var child = std.process.spawn(io, .{
         .argv = &argv,
         .stdout = .pipe,
@@ -385,8 +438,7 @@ fn isSessionMeta(obj: std.json.ObjectMap) bool {
     return false;
 }
 
-fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) !void {
-    _ = home;
+fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) !void {
     stats.scanned += 1;
     var bytes = readBounded(a, io, path, 64 << 20) catch {
         stats.failed += 1;
@@ -494,7 +546,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
     stats.attachments += attachments.items.len;
 }
 
-fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) void {
+fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) void {
     var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
     defer dir.close(io);
     var it = dir.iterate();
@@ -507,7 +559,7 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
                 // second file with the parent's session id. The `chats/` file
                 // is the authoritative transcript.
                 if (std.mem.eql(u8, spec.harness, "qwen") and std.mem.eql(u8, entry.name, "subagents")) continue;
-                walkDir(a, io, child, spec, home, out, stats, select);
+                walkDir(a, io, child, spec, out, stats, select);
             },
             .file => {
                 // Cline's `*.messages.json` is the message body of the
@@ -516,7 +568,7 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
                 if (std.mem.eql(u8, spec.harness, "cline") and
                     (std.mem.endsWith(u8, entry.name, ".messages.json") or std.mem.endsWith(u8, entry.name, ".compaction.json"))) continue;
                 if (std.mem.endsWith(u8, entry.name, spec.suffix)) {
-                    collectFile(a, io, spec, child, home, out, stats, select) catch {
+                    collectFile(a, io, spec, child, out, stats, select) catch {
                         stats.failed += 1;
                     };
                 }
@@ -526,19 +578,22 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
     }
 }
 
-pub fn collectFileSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
+pub fn collectFileSessions(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
+    const os = platform.currentOs();
     for (file_specs, 0..) |spec, si| {
         if (only.len > 0 and !std.mem.eql(u8, only, spec.harness)) continue;
         if (tracker) |t| try t.note(try std.fmt.allocPrint(a, "files:{s}", .{spec.harness}), si, file_specs.len);
-        const root = try std.fs.path.join(a, &.{ home, spec.root });
-        walkDir(a, io, root, spec, home, out, stats, select);
+        for (spec.paths) |path| {
+            const root = try platform.resolveStorePath(a, env, os, path) orelse continue;
+            walkDir(a, io, root, spec, out, stats, select);
+        }
     }
 }
 
-fn rowsForSession(a: std.mem.Allocator, io: std.Io, spec: SqlSpec, db: []const u8, id: []const u8) ![]const std.json.Value {
+fn rowsForSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, spec: SqlSpec, db: []const u8, id: []const u8) ![]const std.json.Value {
     const quoted = try sqlQuote(a, id);
     const sql = try std.mem.replaceOwned(u8, a, spec.messages_sql, "{s}", quoted);
-    const bytes = try sqliteJson(a, io, db, sql);
+    const bytes = try sqliteJson(a, io, env, db, sql);
     return rowsOf(a, bytes);
 }
 
@@ -558,20 +613,28 @@ fn walkDbs(a: std.mem.Allocator, io: std.Io, path: []const u8, suffix: []const u
     }
 }
 
-pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
+pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
+    const os = platform.currentOs();
     for (sql_specs, 0..) |spec, si| {
         if (only.len > 0 and !std.mem.eql(u8, only, spec.harness)) continue;
         if (tracker) |t| try t.note(try std.fmt.allocPrint(a, "sql:{s}", .{spec.harness}), si, sql_specs.len);
         var dbs: std.ArrayList([]const u8) = .empty;
         if (spec.discover_root.len > 0) {
+            const home = platform.homeDir(env, os) orelse continue;
             const root = try std.fs.path.join(a, &.{ home, spec.discover_root });
             walkDbs(a, io, root, spec.discover_suffix, &dbs);
         } else {
-            try dbs.append(a, try std.fs.path.join(a, &.{ home, spec.db }));
+            var seen = std.StringHashMap(void).init(a);
+            for (spec.paths) |path| {
+                const db = try platform.resolveStorePath(a, env, os, path) orelse continue;
+                if (seen.contains(db)) continue;
+                try seen.put(db, {});
+                try dbs.append(a, db);
+            }
         }
         for (dbs.items) |db| {
             if (std.Io.Dir.cwd().statFile(io, db, .{})) |_| {} else |_| continue;
-            const bytes = sqliteJson(a, io, db, spec.sessions_sql) catch |err| {
+            const bytes = sqliteJson(a, io, env, db, spec.sessions_sql) catch |err| {
                 if (err == error.SqliteUnavailable) return err;
                 stats.failed += 1;
                 continue;
@@ -591,7 +654,7 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, ou
                 if (!matchesSelect(a, select, id, session_cwd)) continue;
                 var messages: std.ArrayList(Message) = .empty;
                 var attachments: std.ArrayList(Attachment) = .empty;
-                const msg_rows = rowsForSession(a, io, spec, db, id) catch {
+                const msg_rows = rowsForSession(a, io, env, spec, db, id) catch {
                     stats.failed += 1;
                     continue;
                 };

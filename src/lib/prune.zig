@@ -10,7 +10,10 @@ const std = @import("std");
 const model = @import("model.zig");
 const noise = @import("noise.zig");
 const normalize = @import("normalize.zig");
+const platform = @import("platform.zig");
 const readers = @import("readers.zig");
+const tool = @import("tool.zig");
+const trash = @import("trash.zig");
 
 pub const Candidate = struct {
     session: model.Session,
@@ -42,28 +45,35 @@ fn captureLines(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]u
 
 /// OpenCode's harness API only resolves sessions in session_v2; legacy rows in
 /// the old session table cannot be deleted and are therefore ignored.
-pub fn opencodeV2Ids(a: std.mem.Allocator, io: std.Io, home: []const u8) ?std.StringHashMap(void) {
+pub fn opencodeV2Ids(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map) ?std.StringHashMap(void) {
+    const os = platform.currentOs();
+    const sqlite = (tool.find(a, io, env, null, "sqlite3") catch return null) orelse return null;
     for (readers.sql_specs) |spec| {
-        if (!std.mem.eql(u8, spec.harness, "opencode") or spec.db.len == 0) continue;
-        const db = std.fs.path.join(a, &.{ home, spec.db }) catch return null;
-        const bytes = captureLines(a, io, &.{ "sqlite3", "-batch", "-noheader", db, "SELECT id FROM session_v2;" }) catch return null;
-        var ids = std.StringHashMap(void).init(a);
-        var lines = std.mem.splitScalar(u8, bytes, '\n');
-        while (lines.next()) |line| {
-            const id = std.mem.trim(u8, line, " \t\r");
-            if (id.len > 0) ids.put(id, {}) catch return null;
+        if (!std.mem.eql(u8, spec.harness, "opencode")) continue;
+        for (spec.paths) |path| {
+            const maybe_db = platform.resolveStorePath(a, env, os, path) catch continue;
+            const db = maybe_db orelse continue;
+            if (std.Io.Dir.cwd().statFile(io, db, .{})) |_| {} else |_| continue;
+            const bytes = captureLines(a, io, &.{ sqlite, "-batch", "-noheader", db, "SELECT id FROM session_v2;" }) catch return null;
+            var ids = std.StringHashMap(void).init(a);
+            var lines = std.mem.splitScalar(u8, bytes, '\n');
+            while (lines.next()) |line| {
+                const id = std.mem.trim(u8, line, " \t\r");
+                if (id.len > 0) ids.put(id, {}) catch return null;
+            }
+            return ids;
         }
-        return ids;
+        return null;
     }
     return null;
 }
 
-pub fn collect(a: std.mem.Allocator, io: std.Io, home: []const u8, only: []const u8, include_sql: bool) !std.ArrayList(Candidate) {
+pub fn collect(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, only: []const u8, include_sql: bool) !std.ArrayList(Candidate) {
     var sessions: std.ArrayList(model.Session) = .empty;
     errdefer sessions.deinit(a);
     var stats = readers.Stats{};
-    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, null, null);
-    if (include_sql) try readers.collectSqlSessions(a, io, home, &sessions, &stats, only, null, null);
+    try readers.collectFileSessions(a, io, env, &sessions, &stats, only, null, null);
+    if (include_sql) try readers.collectSqlSessions(a, io, env, &sessions, &stats, only, null, null);
 
     var out: std.ArrayList(Candidate) = .empty;
     errdefer out.deinit(a);
@@ -95,21 +105,10 @@ fn projectDir(source_path: []const u8) []const u8 {
     return std.fs.path.dirname(dir) orelse "";
 }
 
-fn removeFile(io: std.Io, path: []const u8) !void {
-    if (std.Io.Dir.cwd().statFile(io, "/usr/bin/trash", .{})) |_| {
-        var child = std.process.spawn(io, .{
-            .argv = &.{ "/usr/bin/trash", "-s", path },
-            .stdout = .ignore,
-            .stderr = .ignore,
-        }) catch return std.Io.Dir.cwd().deleteFile(io, path);
-        const term = child.wait(io) catch return std.Io.Dir.cwd().deleteFile(io, path);
-        switch (term) {
-            .exited => |code| if (code == 0) return,
-            else => {},
-        }
-        return std.Io.Dir.cwd().deleteFile(io, path);
-    } else |_| {}
-    return std.Io.Dir.cwd().deleteFile(io, path);
+fn removeFile(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8) void {
+    trash.remove(a, io, env, path) catch {
+        std.Io.Dir.cwd().deleteFile(io, path) catch {};
+    };
 }
 
 /// Directory a harness CLI needs in order to find the session. Crush keeps
@@ -144,25 +143,44 @@ pub fn apiCommand(a: std.mem.Allocator, harness: []const u8, id: []const u8, cwd
         std.mem.eql(u8, harness, "goose") or std.mem.eql(u8, harness, "crush"))) return null;
     const argv = a.alloc([]const u8, count) catch return null;
     if (std.mem.eql(u8, harness, "opencode")) {
-        argv[0] = "opencode"; argv[1] = "session"; argv[2] = "delete"; argv[3] = id;
+        argv[0] = "opencode";
+        argv[1] = "session";
+        argv[2] = "delete";
+        argv[3] = id;
     } else if (std.mem.eql(u8, harness, "kilo")) {
-        argv[0] = "kilo"; argv[1] = "session"; argv[2] = "delete"; argv[3] = id;
+        argv[0] = "kilo";
+        argv[1] = "session";
+        argv[2] = "delete";
+        argv[3] = id;
     } else if (std.mem.eql(u8, harness, "codex")) {
-        argv[0] = "codex"; argv[1] = "delete"; argv[2] = id;
+        argv[0] = "codex";
+        argv[1] = "delete";
+        argv[2] = id;
     } else if (std.mem.eql(u8, harness, "cline")) {
-        argv[0] = "cline"; argv[1] = "history"; argv[2] = "delete"; argv[3] = "--session-id"; argv[4] = id;
+        argv[0] = "cline";
+        argv[1] = "history";
+        argv[2] = "delete";
+        argv[3] = "--session-id";
+        argv[4] = id;
     } else if (std.mem.eql(u8, harness, "goose")) {
-        argv[0] = "goose"; argv[1] = "session"; argv[2] = "remove"; argv[3] = "--session-id"; argv[4] = id;
+        argv[0] = "goose";
+        argv[1] = "session";
+        argv[2] = "remove";
+        argv[3] = "--session-id";
+        argv[4] = id;
     } else if (std.mem.eql(u8, harness, "crush")) {
-        argv[0] = "crush"; argv[1] = "session"; argv[2] = "delete"; argv[3] = id;
+        argv[0] = "crush";
+        argv[1] = "session";
+        argv[2] = "delete";
+        argv[3] = id;
         if (with_cwd) {
-            argv[4] = "--cwd"; argv[5] = cwd;
+            argv[4] = "--cwd";
+            argv[5] = cwd;
         }
     }
     return argv;
 }
 
-/// Goose can remove many sessions in one call with a regex.
 /// The copy-pasteable command that would delete this session via its harness API.
 pub fn deleteCommand(a: std.mem.Allocator, session: model.Session, cwd: []const u8) ![]const u8 {
     const argv = apiCommand(a, session.harness, session.id, cwd) orelse return "# no delete API";
@@ -172,20 +190,6 @@ pub fn deleteCommand(a: std.mem.Allocator, session: model.Session, cwd: []const 
         try out.appendSlice(a, part);
     }
     return out.toOwnedSlice(a);
-}
-
-pub fn batchCommand(a: std.mem.Allocator, harness: []const u8, ids: []const []const u8) ?[]const []const u8 {
-    if (!std.mem.eql(u8, harness, "goose") or ids.len == 0) return null;
-    var pattern: std.ArrayList(u8) = .empty;
-    pattern.appendSlice(a, "^(") catch return null;
-    for (ids, 0..) |id, i| {
-        if (i > 0) pattern.append(a, '|') catch return null;
-        pattern.appendSlice(a, id) catch return null;
-    }
-    pattern.appendSlice(a, ")$") catch return null;
-    const argv = a.alloc([]const u8, 4) catch return null;
-    argv[0] = "goose"; argv[1] = "session"; argv[2] = "remove"; argv[3] = pattern.toOwnedSlice(a) catch return null;
-    return argv;
 }
 
 fn runApiConfirm(io: std.Io, argv: []const []const u8, input: []const u8) !void {
@@ -210,26 +214,21 @@ fn runApiConfirm(io: std.Io, argv: []const []const u8, input: []const u8) !void 
         else => {},
     }
     const detail = switch (term) {
-        .exited => |code| std.fmt.allocPrint(std.heap.page_allocator, "goose batch exit code: {d}\n", .{code}) catch "goose batch failed\n",
-        else => "goose batch terminated\n",
+        .exited => |code| std.fmt.allocPrint(std.heap.page_allocator, "goose delete exit code: {d}\n", .{code}) catch "goose delete failed\n",
+        else => "goose delete terminated\n",
     };
     std.Io.File.stderr().writeStreamingAll(io, detail) catch {};
     std.Io.File.stderr().writeStreamingAll(io, errors.items) catch {};
     return error.ApiFailed;
 }
 
-/// Delete several sessions in one API call where the harness supports it.
-pub fn removeIds(a: std.mem.Allocator, io: std.Io, harness: []const u8, ids: []const []const u8) !void {
-    const argv = batchCommand(a, harness, ids) orelse return error.NoBatchApi;
-    const pattern = argv[3];
-    const command = std.fmt.allocPrint(a, "printf 'y\\n' | /usr/bin/script -q /dev/null goose session remove --regex '{s}'", .{pattern}) catch return error.ApiFailed;
-    return runApi(io, &.{ "/bin/sh", "-c", command });
-}
-
 /// Delete one session through its harness CLI/API. No direct DB writes.
 pub fn remove(a: std.mem.Allocator, io: std.Io, candidate: Candidate) !void {
     const cwd = projectDir(candidate.session.source_path);
     const argv = apiCommand(a, candidate.session.harness, candidate.session.id, cwd) orelse return error.NoDeleteApi;
+    if (std.mem.eql(u8, candidate.session.harness, "goose")) {
+        return runApiConfirm(io, argv, "y\n");
+    }
     return runApi(io, argv);
 }
 
@@ -268,7 +267,7 @@ fn collectJsonDir(a: std.mem.Allocator, io: std.Io, path: []const u8, out: *std.
     while (it.next(io) catch null) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".json")) continue;
         const json_path = try std.fs.path.join(a, &.{ path, entry.name });
-        const bytes = std.Io.Dir.cwd().readFileAlloc(io, json_path, a, @enumFromInt(@as(u64, 16 << 20))) catch continue;
+        const bytes = std.Io.Dir.cwd().readFileAlloc(io, json_path, a, @fromBackingInt(@intCast(@as(u64, 16 << 20)))) catch continue;
         const parsed = std.json.parseFromSlice(std.json.Value, a, bytes, .{}) catch continue;
         if (parsed.value != .object) continue;
         const info = parsed.value.object.get("session") orelse continue;
@@ -318,9 +317,9 @@ pub fn collectExport(a: std.mem.Allocator, io: std.Io, output: []const u8, only:
 }
 
 /// Remove a session's Markdown, JSON and any attachment files from the export.
-pub fn removeExport(a: std.mem.Allocator, io: std.Io, entry: ExportEntry) void {
-    removeFile(io, entry.json_path) catch {};
-    removeFile(io, entry.md_path) catch {};
+pub fn removeExport(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, entry: ExportEntry) void {
+    removeFile(a, io, env, entry.json_path);
+    removeFile(a, io, env, entry.md_path);
     const json_dir = std.fs.path.dirname(entry.json_path) orelse return;
     const harness_dir = std.fs.path.dirname(json_dir) orelse return;
     const attachments_dir = std.fs.path.join(a, &.{ harness_dir, "attachments" }) catch return;
@@ -331,6 +330,6 @@ pub fn removeExport(a: std.mem.Allocator, io: std.Io, entry: ExportEntry) void {
     while (it.next(io) catch null) |file| {
         if (file.kind != .file or std.mem.indexOf(u8, file.name, short) == null) continue;
         const path = std.fs.path.join(a, &.{ attachments_dir, file.name }) catch continue;
-        removeFile(io, path) catch {};
+        removeFile(a, io, env, path);
     }
 }

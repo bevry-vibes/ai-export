@@ -11,6 +11,7 @@ const exec = @import("exec.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
 const cache_mod = @import("cache.zig");
+const tool = @import("tool.zig");
 
 const unavailable =
     "Desert Ant Title is required to title session entries.\n" ++
@@ -38,10 +39,9 @@ pub const Generator = struct {
                 return value;
             }
         }
-        const candidates = [_]?[]const u8{ self.env.get("DESERTANT"), "desertant", "da" };
-        for (candidates) |candidate| {
-            const exe = candidate orelse continue;
-            if (exe.len == 0) continue;
+        const names = [_][]const u8{ "desertant", "da" };
+        for (names) |name| {
+            const exe = (try tool.find(self.a, self.io, self.env, "DESERTANT", name)) orelse continue;
             if (self.exe) |cached| {
                 if (std.mem.eql(u8, cached, exe)) continue;
             }
@@ -52,6 +52,22 @@ pub const Generator = struct {
         }
         self.last_error = unavailable;
         return error.TitleUnavailable;
+    }
+
+    /// Whether any Title executable resolves on this host. Used before a
+    /// transcript is rendered so a missing optional tool prints one warning and
+    /// falls back to untitled headings instead of aborting the whole session.
+    pub fn available(self: *Generator) bool {
+        if (self.exe != null) return true;
+        const names = [_][]const u8{ "desertant", "da" };
+        for (names) |name| {
+            const found = tool.find(self.a, self.io, self.env, "DESERTANT", name) catch return false;
+            if (found) |exe| {
+                self.exe = exe;
+                return true;
+            }
+        }
+        return false;
     }
 
     /// `null` means "not found on this candidate"; a real failure returns an error.
@@ -169,4 +185,22 @@ test "clean keeps one line, drops wrapping quotes and the trailing period" {
     defer a.free(long);
     try std.testing.expect(long.len <= 120);
     try std.testing.expect(long.len > 0);
+}
+
+test "available is false without a Title executable and true when PATH finds one" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = std.process.Environ.Map.init(a);
+    try env.put("PATH", "/nonexistent");
+    var missing = Generator.init(a, std.testing.io, &env);
+    try std.testing.expect(!missing.available());
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "desertant", .data = "" });
+    const dir = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    try env.put("PATH", dir);
+    var found = Generator.init(a, std.testing.io, &env);
+    try std.testing.expect(found.available());
 }

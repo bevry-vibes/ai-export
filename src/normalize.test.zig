@@ -22,6 +22,9 @@ test {
     _ = @import("cache.test.zig");
     _ = @import("help.test.zig");
     _ = @import("readers.test.zig");
+    _ = @import("lib/platform.zig");
+    _ = @import("lib/tool.zig");
+    _ = @import("lib/trash.zig");
     _ = title;
     _ = redact;
     _ = kagi;
@@ -106,16 +109,15 @@ test "delete uses harness APIs only and ignores unsupported harnesses" {
     try testing.expectEqualStrings("/tmp/project", cr[5]);
     try testing.expectEqual(@as(?[]const []const u8, null), prune.apiCommand(a, "claude", "ses_test", ""));
 }
-test "goose batches sessions in one regex call" {
+test "goose removes one session per API call" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const ids = [_][]const u8{ "abc-1", "def-2" };
-    const argv = prune.batchCommand(a, "goose", &ids) orelse unreachable;
-    try testing.expectEqual(@as(usize, 4), argv.len);
+    const argv = prune.apiCommand(a, "goose", "abc-1", "") orelse unreachable;
+    try testing.expectEqual(@as(usize, 5), argv.len);
     try testing.expectEqualStrings("remove", argv[2]);
-    try testing.expectEqualStrings("^(abc-1|def-2)$", argv[3]);
-    try testing.expectEqual(@as(?[]const []const u8, null), prune.batchCommand(a, "opencode", &ids));
+    try testing.expectEqualStrings("--session-id", argv[3]);
+    try testing.expectEqualStrings("abc-1", argv[4]);
 }
 
 test "slug collapses punctuation and caps length" {

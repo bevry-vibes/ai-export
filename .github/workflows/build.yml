@@ -10,18 +10,35 @@ on:
 permissions: {}
 
 jobs:
-  smoke:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+            command: ./scripts/zig build test
+          - os: macos-latest
+            shell: bash
+            command: ./scripts/zig build test
+          - os: windows-latest
+            shell: pwsh
+            command: pwsh -NoProfile -File scripts/zig.ps1 build test
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: unit tests (pinned Zig)
+        shell: ${{ matrix.shell }}
+        run: ${{ matrix.command }}
+
+  dist:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: step-security/setup-zig@v2
-      - name: verify the pinned Zig
-        run: test "$(zig version)" = "$(sed -n 's/.*minimum_zig_version = "\([^"]*\)".*/\1/p' build.zig.zon)"
-      - name: unit tests
-        run: zig build test
-      - name: cross-compile all targets
-        run: zig build dist --prefix .
+      - name: cross-compile all targets (pinned Zig)
+        run: ./scripts/zig build dist --prefix .
       - name: smoke test (linux x86_64)
         run: |
           chmod +x bin/ai-export-linux-x86_64

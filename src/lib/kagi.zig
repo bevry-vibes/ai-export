@@ -11,6 +11,7 @@ const model = @import("model.zig");
 const normalize = @import("normalize.zig");
 const readers = @import("readers.zig");
 const progress = @import("progress.zig");
+const tool = @import("tool.zig");
 
 const Session = model.Session;
 const Stats = readers.Stats;
@@ -26,6 +27,7 @@ const Fetch = struct {
     a: std.mem.Allocator,
     cookie: ?[]const u8,
     cache_root: []const u8,
+    curl: []const u8,
 
     /// curl with a hard timeout: a stalled Kagi request must never hang the
     /// whole export. The cookie goes in an argv header on this local machine.
@@ -35,7 +37,7 @@ const Fetch = struct {
         else
             try std.fmt.allocPrint(self.a, "{s}{s}", .{ api, path });
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.appendSlice(self.a, &.{ "curl", "--silent", "--show-error", "--fail", "--max-time", "20", "--compressed", "-A", "ai-export/1.0", "-H", "Accept: application/json" });
+        try argv.appendSlice(self.a, &.{ self.curl, "--silent", "--show-error", "--fail", "--max-time", "20", "--compressed", "-A", "ai-export/1.0", "-H", "Accept: application/json" });
         if (self.cookie) |token| {
             // Kagi renamed the browser cookie to `assistant_session`; older
             // deployments still read `kagi_session`. Send the one token under
@@ -68,7 +70,7 @@ const Fetch = struct {
     fn getCached(self: *Fetch, url: []const u8, key: []const u8, fallback_prefix: []const u8) ![]u8 {
         const dir = try std.fs.path.join(self.a, &.{ self.cache_root, "kagi" });
         const path = try std.fs.path.join(self.a, &.{ dir, key });
-        if (std.Io.Dir.cwd().readFileAlloc(self.io, path, self.a, @enumFromInt(@as(u64, 128 << 20)))) |bytes| return bytes else |_| {}
+        if (std.Io.Dir.cwd().readFileAlloc(self.io, path, self.a, @fromBackingInt(@intCast(@as(u64, 128 << 20))))) |bytes| return bytes else |_| {}
         const bytes = self.get(url) catch {
             // Request failed: reuse the newest raw response cached for this
             // endpoint/branch even if its revision key has changed.
@@ -79,7 +81,7 @@ const Fetch = struct {
                 if (entry.kind != .file) continue;
                 if (!std.mem.startsWith(u8, entry.name, fallback_prefix)) continue;
                 const stale_path = try std.fs.path.join(self.a, &.{ dir, entry.name });
-                if (std.Io.Dir.cwd().readFileAlloc(self.io, stale_path, self.a, @enumFromInt(@as(u64, 128 << 20)))) |old| return old else |_| {}
+                if (std.Io.Dir.cwd().readFileAlloc(self.io, stale_path, self.a, @fromBackingInt(@intCast(@as(u64, 128 << 20))))) |old| return old else |_| {}
             }
             return error.KagiRequestFailed;
         };
@@ -160,7 +162,7 @@ fn fetchAttachments(a: std.mem.Allocator, fetch: ?*Fetch, item: std.json.Value, 
         else
             rel;
         const key = try std.fmt.allocPrint(a, "attachment-{x}-{s}.bin", .{ @as(u64, @truncate(std.hash.Wyhash.hash(0, url))), ext });
-        const bytes = f.getCached(url, key, try std.fmt.allocPrint(a, "attachment-{x}-", .{ @as(u64, @truncate(std.hash.Wyhash.hash(0, url))) })) catch continue;
+        const bytes = f.getCached(url, key, try std.fmt.allocPrint(a, "attachment-{x}-", .{@as(u64, @truncate(std.hash.Wyhash.hash(0, url)))})) catch continue;
         try out.append(a, .{
             .title = try a.dupe(u8, model.jstr(att.object, "original_filename") orelse filename),
             .source_path = url,
@@ -330,9 +332,9 @@ fn addBranch(a: std.mem.Allocator, io: std.Io, fetch: *Fetch, branch: std.json.V
 pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(Session), stats: *Stats, tracker: ?*progress.Tracker, cache_root: []const u8, include_temporary: bool) !void {
     const token = env.get("KAGI_SESSION") orelse return;
     if (std.mem.trim(u8, token, " \t\r\n").len == 0) return;
+    const curl = (try tool.find(a, io, env, null, "curl")) orelse return error.KagiRequestFailed;
 
-    var fetch = Fetch{ .io = io, .a = a, .cookie = token, .cache_root = cache_root };
-    
+    var fetch = Fetch{ .io = io, .a = a, .cookie = token, .cache_root = cache_root, .curl = curl };
 
     // Enumerate the full conversation list with the web app's after_id cursor.
     // /init only carries the first 50 rows; /api/conversations pages by 100.
@@ -375,7 +377,9 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
                 continue;
             };
             const branches = itemsOf(branch_value, "branches");
-            for (branches) |branch| addBranch(a, io, &fetch, branch, title, out, stats) catch { stats.failed += 1; };
+            for (branches) |branch| addBranch(a, io, &fetch, branch, title, out, stats) catch {
+                stats.failed += 1;
+            };
         }
         var has_more = false;
         if (value == .object) {
@@ -391,9 +395,10 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     if (found == 0) return error.KagiNoConversationList;
 }
 
-pub fn collectShare(a: std.mem.Allocator, io: std.Io, share_uuid: []const u8, out: *std.ArrayList(Session), stats: *Stats, cache_root: []const u8) !void {
-    var fetch = Fetch{ .io = io, .a = a, .cookie = null, .cache_root = cache_root };
-    
+pub fn collectShare(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, share_uuid: []const u8, out: *std.ArrayList(Session), stats: *Stats, cache_root: []const u8) !void {
+    const curl = (try tool.find(a, io, env, null, "curl")) orelse return error.KagiRequestFailed;
+    var fetch = Fetch{ .io = io, .a = a, .cookie = null, .cache_root = cache_root, .curl = curl };
+
     const bytes = try fetch.get(try std.fmt.allocPrint(a, "/shares/{s}", .{share_uuid}));
     const value = parse(a, bytes) orelse return error.KagiShareUnreadable;
     if (value != .object) return;

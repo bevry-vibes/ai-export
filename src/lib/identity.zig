@@ -9,7 +9,9 @@
 const std = @import("std");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
+const platform = @import("platform.zig");
 const render = @import("render.zig");
+const tool = @import("tool.zig");
 
 /// Resolve harness/provider/model triples to agent-detect's alphanumeric
 /// `agent_id` (`<harness>-<provider>-<model>`). The recipe form of
@@ -39,13 +41,15 @@ pub const Resolver = struct {
                 return value;
             }
         }
-        const checkout = try std.fs.path.join(self.a, &.{ self.home, "Projects/vibes/agent-detect/zig-out/bin/agent-detect" });
+        const checkout_name: []const u8 = if (platform.currentOs() == .windows) "agent-detect.exe" else "agent-detect";
+        const checkout = try std.fs.path.join(self.a, &.{ self.home, "Projects/vibes/agent-detect/zig-out/bin", checkout_name });
         if (std.Io.Dir.cwd().statFile(self.io, checkout, .{})) |_| {
             self.exe = checkout;
             return checkout;
         } else |_| {}
-        self.exe = "agent-detect";
-        return "agent-detect";
+        const found = (try tool.find(self.a, self.io, self.env, null, "agent-detect")) orelse return error.AgentDetectUnavailable;
+        self.exe = found;
+        return found;
     }
 
     /// Cheap preflight: the binary exists and runs. Keeps bulk exports from

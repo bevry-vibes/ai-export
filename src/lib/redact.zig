@@ -10,6 +10,7 @@ const std = @import("std");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
+const tool = @import("tool.zig");
 
 const gitleaks_unavailable =
     "gitleaks is required to redact technical secrets from session output.\n" ++
@@ -108,13 +109,11 @@ pub const Redactor = struct {
         if (self.gitleaks_exe) |cached| {
             if (try self.scanSecrets(cached, child_env, text)) |findings| return try redactFindings(self.a, text, findings);
         }
-        const candidates = [_]?[]const u8{ self.env.get("GITLEAKS"), "gitleaks" };
-        for (candidates) |candidate| {
-            const exe = candidate orelse continue;
-            if (exe.len == 0) continue;
-            if (self.gitleaks_exe) |cached| {
-                if (std.mem.eql(u8, cached, exe)) continue;
-            }
+        const exe = (try tool.find(self.a, self.io, self.env, "GITLEAKS", "gitleaks")) orelse {
+            self.last_error = gitleaks_unavailable;
+            return error.RedactUnavailable;
+        };
+        if (self.gitleaks_exe == null or !std.mem.eql(u8, self.gitleaks_exe.?, exe)) {
             if (try self.scanSecrets(exe, child_env, text)) |findings| {
                 self.gitleaks_exe = exe;
                 return try redactFindings(self.a, text, findings);
@@ -173,10 +172,9 @@ pub const Redactor = struct {
         if (self.desertant_exe) |cached| {
             if (try self.runDesertant(cached, text)) |value| return value;
         }
-        const candidates = [_]?[]const u8{ self.env.get("DESERTANT"), "desertant", "da" };
-        for (candidates) |candidate| {
-            const exe = candidate orelse continue;
-            if (exe.len == 0) continue;
+        const names = [_][]const u8{ "desertant", "da" };
+        for (names) |name| {
+            const exe = (try tool.find(self.a, self.io, self.env, "DESERTANT", name)) orelse continue;
             if (self.desertant_exe) |cached| {
                 if (std.mem.eql(u8, cached, exe)) continue;
             }
@@ -347,4 +345,14 @@ test "restoreUnapproved keeps approved labels and restores the rest" {
     const items = parsed.value.object.get("items").?;
     const out = try Redactor.restoreUnapproved(a, "[GIVEN_NAME_1] [EMAIL_1] [CREDIT_CARD_1] [SSN_1] [SSN_2] [TAX_ID_1] [TAX_ID_2]", items);
     try std.testing.expectEqualStrings("Alice alice@example.com [CREDIT_CARD_1] [SSN_1] 1795910852261-identify-trailer-all [TAX_ID_1] 1795906626356-ai-export-session-command", out);
+}
+
+test "missing gitleaks fails closed instead of returning the input" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = std.process.Environ.Map.init(a);
+    try env.put("PATH", "/nonexistent");
+    var redactor = Redactor.init(a, std.testing.io, &env);
+    try std.testing.expectError(error.RedactUnavailable, redactor.apply("secret"));
 }

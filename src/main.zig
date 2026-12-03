@@ -20,6 +20,8 @@ const prune = @import("lib/prune.zig");
 const session_mod = @import("lib/session.zig");
 const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
+const platform = @import("lib/platform.zig");
+const tool = @import("lib/tool.zig");
 
 pub const usage = help.usage;
 
@@ -88,7 +90,7 @@ fn poorTitle(title: []const u8) bool {
     return !has_alnum;
 }
 
-fn generateTitle(a: std.mem.Allocator, io: std.Io, cache: *std.StringHashMap([]const u8), budget: *usize, session: model.Session) !?[]const u8 {
+fn generateTitle(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cache: *std.StringHashMap([]const u8), budget: *usize, session: model.Session) !?[]const u8 {
     const generic = isGenericTitle(a, session.title);
     if (!generic and !poorTitle(session.title)) return null;
     if (cache.get(session.id)) |cached| return cached;
@@ -114,7 +116,8 @@ fn generateTitle(a: std.mem.Allocator, io: std.Io, cache: *std.StringHashMap([]c
     budget.* -= 1;
     const snippet = initial[0..@min(initial.len, 600)];
     const prompt = try std.fmt.allocPrint(a, "Summarise the following into a single-line title, compatible with APFS filesystem:\n\n{s}", .{snippet});
-    const raw = capture(a, io, &.{ "fm", "respond", "--no-stream", "--greedy", prompt }) catch return null;
+    const fm = (try tool.find(a, io, env, null, "fm")) orelse return null;
+    const raw = capture(a, io, &.{ fm, "respond", "--no-stream", "--greedy", prompt }) catch return null;
     const trimmed = std.mem.trim(u8, raw, " \t\r\n\"'`");
     if (trimmed.len == 0) return null;
     const title = try model.humanTitle(a, trimmed);
@@ -134,11 +137,11 @@ fn oneLine(a: std.mem.Allocator, text: []const u8, limit: usize) ![]const u8 {
     return out.toOwnedSlice(a);
 }
 
-fn collectNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, only: []const u8) !std.ArrayList(prune.Candidate) {
-    return prune.collect(a, io, home, only, true) catch |err| {
+fn collectNoise(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, only: []const u8) !std.ArrayList(prune.Candidate) {
+    return prune.collect(a, io, env, only, true) catch |err| {
         if (err == error.SqliteUnavailable) {
             writeErr(io, "sqlite3 is not installed — database-backed harnesses were skipped\n");
-            return prune.collect(a, io, home, only, false);
+            return prune.collect(a, io, env, only, false);
         }
         return err;
     };
@@ -284,31 +287,6 @@ fn actionLine(a: std.mem.Allocator, buf: *std.ArrayList(u8), action: []const u8,
 /// different harness queues run in parallel threads.
 fn drainQueue(job: QueueJob) void {
     const result = job.result;
-    if (std.mem.eql(u8, result.harness, "goose") and job.indices.len > 1) {
-        var ids: std.ArrayList([]const u8) = .empty;
-        for (job.indices) |index| {
-            const candidate = job.candidates[index];
-            if (job.current.len > 0 and std.mem.eql(u8, candidate.session.id, job.current)) {
-                result.ignored += 1;
-                streamAction(job.a, job.io, job.widths, "skipped", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
-                continue;
-            }
-            ids.append(job.a, candidate.session.id) catch {};
-        }
-        if (ids.items.len == 0) return;
-        prune.removeIds(job.a, job.io, result.harness, ids.items) catch |err| {
-            if (err == error.NoBatchApi or err == error.ApiUnavailable) {
-                result.ignored += ids.items.len;
-                return;
-            }
-            result.failed += ids.items.len;
-            for (ids.items) |id| streamAction(job.a, job.io, job.widths, "failed", result.harness, id, "", std.fmt.allocPrint(job.a, "goose session remove --session-id {s}", .{id}) catch "");
-            return;
-        };
-        result.removed += ids.items.len;
-        for (ids.items) |id| streamAction(job.a, job.io, job.widths, "deleted", result.harness, id, "", std.fmt.allocPrint(job.a, "goose session remove --session-id {s}", .{id}) catch "");
-        return;
-    }
     for (job.indices) |index| {
         const candidate = job.candidates[index];
         if (std.mem.eql(u8, result.harness, "opencode") and job.v2 != null and !job.v2.?.contains(candidate.session.id)) {
@@ -340,7 +318,7 @@ fn usageError(a: std.mem.Allocator, io: std.Io, message: []const u8) !u8 {
     return 2;
 }
 
-fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const u8, args: []const []const u8) !u8 {
+fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, current: []const u8, args: []const []const u8) !u8 {
     var action: NoiseAction = .none;
     var only: []const u8 = "";
     var output: []const u8 = "";
@@ -380,7 +358,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
     }
     if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "AI" });
 
-    var candidates = try collectNoise(a, io, home, only);
+    var candidates = try collectNoise(a, io, env, only);
     // The session running this command matched only because its prompt quotes
     // the noise phrases; it is not agent-detect noise itself.
     if (current.len > 0) {
@@ -457,7 +435,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
             var failed: usize = 0;
             var ignored: usize = 0;
             var widths = NoiseWidths{ .harness = "harness".len, .id = "session id".len, .cwd = "cwd".len, .keyword = "keyword".len };
-            const v2 = prune.opencodeV2Ids(a, io, home);
+            const v2 = prune.opencodeV2Ids(a, io, env);
             for (candidates.items) |candidate| {
                 try measureNoise(a, &widths, candidate.session.harness, candidate.session.id, prune.inspectDir(candidate.session), candidate.matched);
             }
@@ -500,7 +478,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
             var tempOut: std.ArrayList(u8) = .empty;
             if (from_export) {
                 for (exported.items) |entry| {
-                    prune.removeExport(a, io, entry);
+                    prune.removeExport(a, io, env, entry);
                     removed += 1;
                     actionLine(a, &tempOut, "deleted", widths, entry.harness, entry.id, entry.cwd, std.fmt.allocPrint(a, "trash {s}", .{entry.json_path}) catch "");
                 }
@@ -525,6 +503,7 @@ fn mainInner(init: std.process.Init) !u8 {
     const a = init.arena.allocator();
     const io = init.io;
     const env = init.environ_map;
+    platform.initConsole();
 
     var output: []const u8 = "";
     var only: []const u8 = "";
@@ -567,7 +546,7 @@ fn mainInner(init: std.process.Init) !u8 {
     if (std.mem.eql(u8, positional.items[0], "archive")) {
         _ = positional.orderedRemove(0);
     } else if (std.mem.eql(u8, positional.items[0], "session")) {
-        const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
+        const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "HOME is not set\n");
             return 1;
         };
@@ -576,11 +555,11 @@ fn mainInner(init: std.process.Init) !u8 {
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
     } else if (std.mem.eql(u8, positional.items[0], "noise")) {
-        const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
+        const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "HOME is not set\n");
             return 1;
         };
-        return try runNoise(a, io, home, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
+        return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
     } else {
         writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised action: {s}", .{positional.items[0]})));
         return 2;
@@ -639,7 +618,7 @@ fn mainInner(init: std.process.Init) !u8 {
         }
     }
 
-    const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
+    const home = platform.homeDir(env, platform.currentOs()) orelse {
         writeErr(io, "HOME is not set\n");
         return 1;
     };
@@ -662,10 +641,10 @@ fn mainInner(init: std.process.Init) !u8 {
     var stats = readers.Stats{};
     progress.phase = "file-stores";
     try progress.write();
-    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, null, &progress);
+    try readers.collectFileSessions(a, io, env, &sessions, &stats, only, null, &progress);
     progress.phase = "sql-stores";
     try progress.write();
-    readers.collectSqlSessions(a, io, home, &sessions, &stats, only, null, &progress) catch |err| {
+    readers.collectSqlSessions(a, io, env, &sessions, &stats, only, null, &progress) catch |err| {
         if (err == error.SqliteUnavailable) {
             writeErr(io, "sqlite3 is not installed — database-backed harnesses were skipped\n");
         } else {
@@ -685,7 +664,7 @@ fn mainInner(init: std.process.Init) !u8 {
         };
     }
     for (share_ids.items) |id| {
-        kagi.collectShare(a, io, id, &sessions, &stats, cache_root) catch |err| {
+        kagi.collectShare(a, io, env, id, &sessions, &stats, cache_root) catch |err| {
             writeErr(io, "kagi share failed: ");
             writeErr(io, @errorName(err));
             writeErr(io, "\n");
@@ -726,7 +705,7 @@ fn mainInner(init: std.process.Init) !u8 {
     if (archive_paths.items.len > 0 or want_kagi or share_ids.items.len > 0) {
         const catalog_root = try std.fs.path.join(a, &.{ output, "archives" });
         if (!dry_run) try std.Io.Dir.cwd().createDirPath(io, catalog_root);
-        archives.collectArchives(a, io, archive_paths.items, &sessions, &stats, catalog_root, !dry_run) catch |err| {
+        archives.collectArchives(a, io, env, archive_paths.items, &sessions, &stats, catalog_root, !dry_run) catch |err| {
             writeErr(io, "archive ingest failed: ");
             writeErr(io, @errorName(err));
             writeErr(io, "\n");
@@ -771,7 +750,7 @@ fn mainInner(init: std.process.Init) !u8 {
     if (title_generation) {
         progress.phase = "titles";
         for (sessions.items) |*session| {
-            if (try generateTitle(a, io, &title_cache, &budget, session.*)) |title| {
+            if (try generateTitle(a, io, env, &title_cache, &budget, session.*)) |title| {
                 session.title = title;
                 titled += 1;
             }

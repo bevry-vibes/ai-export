@@ -33,11 +33,11 @@ fn autoclawSession(raw: []const u8) []const u8 {
     return "";
 }
 
-fn collect(a: std.mem.Allocator, io: std.Io, home: []const u8, harness: []const u8, select: ?readers.Select) !std.ArrayList(model.Session) {
+fn collect(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, harness: []const u8, select: ?readers.Select) !std.ArrayList(model.Session) {
     var sessions: std.ArrayList(model.Session) = .empty;
     var stats = readers.Stats{};
-    try readers.collectFileSessions(a, io, home, &sessions, &stats, harness, select, null);
-    readers.collectSqlSessions(a, io, home, &sessions, &stats, harness, select, null) catch |err| switch (err) {
+    try readers.collectFileSessions(a, io, env, &sessions, &stats, harness, select, null);
+    readers.collectSqlSessions(a, io, env, &sessions, &stats, harness, select, null) catch |err| switch (err) {
         error.SqliteUnavailable => return error.SqliteUnavailable,
         else => return err,
     };
@@ -114,7 +114,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     }
 
     const select: readers.Select = if (cwd.len > 0) .{ .cwd = cwd } else .{ .id = target_id };
-    const sessions = collect(a, io, home, harness, select) catch |err| switch (err) {
+    const sessions = collect(a, io, env, harness, select) catch |err| switch (err) {
         error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — harness session stores were not read\n", .{}),
         else => return err,
     };
@@ -162,6 +162,11 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
 
     var redactor = redact.Redactor.init(a, io, env);
     var title_gen = title_mod.Generator.init(a, io, env);
+    var warnings: std.ArrayList(u8) = .empty;
+    if (titles and !title_gen.available()) {
+        titles = false;
+        try warnings.appendSlice(a, "warning: Desert Ant Title is not installed; headings will be untitled (pass --no-titles to silence this warning)\n");
+    }
     var cached_titles = title_mod.Cached{ .cache = &cache, .generator = &title_gen };
     const document = render.transcript(a, target, .{
         .prompts_only = prompts_only,
@@ -186,10 +191,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     }
 
     if (unsafe) {
-        return .{
-            .stdout = document,
-            .stderr = "warning: --unsafe skips PII redaction; the transcript may contain personal data\n",
-        };
+        try warnings.appendSlice(a, "warning: --unsafe skips PII redaction; the transcript may contain personal data\n");
+    }
+    if (warnings.items.len > 0) {
+        return .{ .stdout = document, .stderr = warnings.items };
     }
     return .{ .stdout = document };
 }
