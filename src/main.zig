@@ -335,6 +335,11 @@ fn drainQueue(job: QueueJob) void {
     }
 }
 
+fn usageError(a: std.mem.Allocator, io: std.Io, message: []const u8) !u8 {
+    writeOut(io, try help.withError(a, message));
+    return 2;
+}
+
 fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const u8, args: []const []const u8) !u8 {
     var action: NoiseAction = .none;
     var only: []const u8 = "";
@@ -343,10 +348,10 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
     var from_export = false;
     for (args) |arg| {
         if (std.mem.eql(u8, arg, "list")) {
-            if (action != .none) return error.NoiseActionConflict;
+            if (action != .none) return usageError(a, io, "only one noise action is allowed: list or delete");
             action = .list;
         } else if (std.mem.eql(u8, arg, "delete")) {
-            if (action != .none) return error.NoiseActionConflict;
+            if (action != .none) return usageError(a, io, "only one noise action is allowed: list or delete");
             action = .delete;
         } else if (std.mem.startsWith(u8, arg, "--harness=")) {
             only = arg["--harness=".len..];
@@ -357,20 +362,16 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
         } else if (std.mem.eql(u8, arg, "--from-export")) {
             from_export = true;
         } else {
-            writeErr(io, "unrecognised argument: ");
-            writeErr(io, arg);
-            writeErr(io, "\n");
-            writeOut(io, usage);
+            writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised argument: {s}", .{arg})));
             return 2;
         }
     }
     if (action == .none) {
-        writeOut(io, usage);
+        writeOut(io, try help.withError(a, "missing action: use `noise list` or `noise delete`"));
         return 2;
     }
     if (action == .delete and !from_harness and !from_export) {
-        writeErr(io, "noise delete requires --from-harness and/or --from-export\n");
-        writeOut(io, usage);
+        writeOut(io, try help.withError(a, "noise delete requires --from-harness and/or --from-export"));
         return 2;
     }
     if (action == .list and !from_harness and !from_export) {
@@ -558,8 +559,7 @@ fn mainInner(init: std.process.Init) !u8 {
     }
 
     if (positional.items.len == 0) {
-        writeErr(io, "missing action: use `archive`, `session`, or `noise`\n");
-        writeOut(io, usage);
+        writeOut(io, try help.withError(a, "missing action: use `archive`, `session`, or `noise`"));
         return 2;
     }
     if (std.mem.eql(u8, positional.items[0], "archive")) {
@@ -580,10 +580,7 @@ fn mainInner(init: std.process.Init) !u8 {
         };
         return try runNoise(a, io, home, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
     } else {
-        writeErr(io, "unrecognised action: ");
-        writeErr(io, positional.items[0]);
-        writeErr(io, "\n");
-        writeOut(io, usage);
+        writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised action: {s}", .{positional.items[0]})));
         return 2;
     }
     for (positional.items) |arg| {
@@ -617,10 +614,7 @@ fn mainInner(init: std.process.Init) !u8 {
         } else if (std.mem.startsWith(u8, arg, "--archive=")) {
             try archive_paths.append(a, arg["--archive=".len..]);
         } else {
-            writeErr(io, "unrecognised argument: ");
-            writeErr(io, arg);
-            writeErr(io, "\n");
-            writeOut(io, usage);
+            writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised argument: {s}", .{arg})));
             return 2;
         }
     }

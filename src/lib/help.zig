@@ -6,6 +6,8 @@
 //
 // All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
 
+const std = @import("std");
+
 pub const usage =
     \\ABOUT:
     \\Archive AI harness chats to Markdown and JSON files, and print one session transcript.
@@ -95,3 +97,8 @@ pub const usage =
     \\    Delete noise sessions through the harness APIs.
     \\
 ;
+
+/// Append a usage error after the help text, under an `ERRORS:` heading.
+pub fn withError(a: std.mem.Allocator, message: []const u8) ![]u8 {
+    return std.fmt.allocPrint(a, "{s}\nERRORS:\n{s}\n", .{ usage, message });
+}

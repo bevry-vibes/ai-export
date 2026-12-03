@@ -77,7 +77,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         } else {
             return .{
                 .exit = 2,
-                .stderr = try std.fmt.allocPrint(a, "unrecognised argument: {s}\n{s}", .{ arg, help.usage }),
+                .stdout = try help.withError(a, try std.fmt.allocPrint(a, "unrecognised argument: {s}", .{arg})),
             };
         }
     }

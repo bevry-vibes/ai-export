@@ -33,6 +33,14 @@ test "help lists the actions and shared groups" {
     try testing.expect(std.mem.indexOf(u8, text, "NOISE SOURCE OPTIONS:") != null);
 }
 
+test "help appends usage errors under ERRORS" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const text = try help.withError(arena.allocator(), "missing action: use `archive`, `session`, or `noise`");
+    try testing.expect(std.mem.endsWith(u8, text, "\nERRORS:\nmissing action: use `archive`, `session`, or `noise`\n"));
+    try testing.expect(indexOf(text, "ERRORS:") > indexOf(text, "EXAMPLES:"));
+}
+
 test "help has one global help option and no focused help" {
     const text = help.usage;
     try testing.expectEqual(@as(usize, 1), std.mem.count(u8, text, "--help"));
