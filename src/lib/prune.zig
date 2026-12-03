@@ -223,9 +223,15 @@ fn runApiConfirm(io: std.Io, argv: []const []const u8, input: []const u8) !void 
 }
 
 /// Delete one session through its harness CLI/API. No direct DB writes.
-pub fn remove(a: std.mem.Allocator, io: std.Io, candidate: Candidate) !void {
+pub fn remove(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, candidate: Candidate) !void {
     const cwd = projectDir(candidate.session.source_path);
-    const argv = apiCommand(a, candidate.session.harness, candidate.session.id, cwd) orelse return error.NoDeleteApi;
+    var argv = apiCommand(a, candidate.session.harness, candidate.session.id, cwd) orelse return error.NoDeleteApi;
+    if (try tool.find(a, io, env, null, argv[0])) |exe| {
+        const resolved = try a.alloc([]const u8, argv.len);
+        @memcpy(resolved, argv);
+        resolved[0] = exe;
+        argv = resolved;
+    }
     if (std.mem.eql(u8, candidate.session.harness, "goose")) {
         return runApiConfirm(io, argv, "y\n");
     }

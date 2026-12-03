@@ -260,6 +260,7 @@ const HarnessResult = struct {
 const QueueJob = struct {
     a: std.mem.Allocator,
     io: std.Io,
+    env: *const std.process.Environ.Map,
     candidates: []const prune.Candidate,
     indices: []const usize,
     current: []const u8,
@@ -299,7 +300,7 @@ fn drainQueue(job: QueueJob) void {
             streamAction(job.a, job.io, job.widths, "skipped", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
             continue;
         }
-        prune.remove(job.a, job.io, candidate) catch |err| {
+        prune.remove(job.a, job.io, job.env, candidate) catch |err| {
             if (err == error.NoDeleteApi or err == error.ApiUnavailable) {
                 result.ignored += 1;
                 continue;
@@ -458,6 +459,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
                 const job = QueueJob{
                     .a = a,
                     .io = io,
+                    .env = env,
                     .candidates = candidates.items,
                     .indices = entry.value_ptr.items,
                     .current = current,
