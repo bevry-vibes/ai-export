@@ -1,0 +1,12 @@
+#!/bin/sh
+# scripts/kagi-session — run the Kagi browser-session helper with Python 3.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+if command -v python3 >/dev/null 2>&1; then
+	exec python3 "$here/kagi-session.py" "$@"
+elif command -v python >/dev/null 2>&1; then
+	exec python "$here/kagi-session.py" "$@"
+else
+	printf 'scripts/kagi-session: Python 3 is required\n' >&2
+	exit 1
+fi

@@ -1,0 +1,32 @@
+#!/bin/sh
+# scripts/icloud-nosync — keep a folder out of iCloud Drive sync on macOS.
+# Uses Apple's private per-item exclusion attribute and verifies it with
+# fileproviderctl. Reversible with --unset.
+set -eu
+if [ "$(uname -s)" != "Darwin" ]; then
+	printf 'scripts/icloud-nosync: macOS only\n' >&2
+	exit 1
+fi
+unset=false
+if [ "${1:-}" = "--unset" ]; then
+	unset=true
+	shift
+fi
+if [ "$#" -ne 1 ]; then
+	printf 'usage: scripts/icloud-nosync [--unset] <folder>\n' >&2
+	exit 2
+fi
+target=$1
+if [ ! -d "$target" ]; then
+	printf 'scripts/icloud-nosync: not a folder: %s\n' "$target" >&2
+	exit 1
+fi
+if "$unset"; then
+	xattr -d 'com.apple.fileprovider.ignore#P' "$target" 2>/dev/null || true
+	state=$(fileproviderctl evaluate "$target" 2>/dev/null | awk '/isExcludedFromSync/ {gsub(/;/,"",$3); print $3; exit}')
+	printf '%s: isExcludedFromSync=%s\n' "$target" "${state:-unknown}"
+else
+	xattr -w 'com.apple.fileprovider.ignore#P' 1 "$target"
+	state=$(fileproviderctl evaluate "$target" 2>/dev/null | awk '/isExcludedFromSync/ {gsub(/;/,"",$3); print $3; exit}')
+	printf '%s: isExcludedFromSync=%s\n' "$target" "${state:-unknown}"
+fi
