@@ -557,7 +557,7 @@ fn mainInner(init: std.process.Init) !u8 {
         }
     }
 
-    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "export")) {
+    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "archive")) {
         _ = positional.orderedRemove(0);
     } else if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "session")) {
         const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {

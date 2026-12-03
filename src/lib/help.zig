@@ -8,7 +8,7 @@
 
 pub const usage =
     \\ABOUT:
-    \\Export AI harness chats to Markdown and JSON files, and print one session transcript.
+    \\Archive AI harness chats to Markdown and JSON files, and print one session transcript.
     \\
     \\USAGE:
     \\`ai-export [...options] [<action> [...arguments]]`
@@ -20,8 +20,8 @@ pub const usage =
     \\    Print the `ai-export` version.
     \\
     \\ACTIONS:
-    \\& export [...output] [...harness]
-    \\    Export every discovered harness session to Markdown and JSON files.
+    \\& archive [...output] [...harness]
+    \\    Archive every discovered harness session to Markdown and JSON files.
     \\    --archive=...<path>
     \\        Ingest an external export. Repeat the option for more than one archive.
     \\    --kagi
@@ -81,9 +81,9 @@ pub const usage =
     \\
     \\EXAMPLES:
     \\`ai-export`
-    \\    Export every discovered harness session.
-    \\`ai-export export --harness=opencode`
-    \\    Export one harness.
+    \\    Archive every discovered harness session.
+    \\`ai-export archive --harness=opencode`
+    \\    Archive one harness.
     \\`ai-export session`
     \\    Print the current session transcript.
     \\`ai-export session --cache="$HOME/.local/share/ai-export/cache/<plan-stem>.json"`

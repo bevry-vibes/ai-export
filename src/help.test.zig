@@ -20,7 +20,8 @@ test "help keeps the Dorothy section order" {
 
 test "help lists the actions and shared groups" {
     const text = help.usage;
-    try testing.expect(std.mem.indexOf(u8, text, "& export [...output] [...harness]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
     try testing.expect(std.mem.indexOf(u8, text, "& session [...harness]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& noise delete [...output] [...harness] [...sources]") != null);
