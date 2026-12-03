@@ -128,7 +128,7 @@ then we'll write a plan for:
 
 ---
 
-# prompt
+# prompt: Running noise purge and archive export
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b38b2da001gvkZ2QaByRxN4i" }
@@ -138,7 +138,7 @@ We are now on fedora, check that it works. If it works, run the noise purge, and
 
 ---
 
-# prompt
+# prompt: Windows operating system instructions
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b3f218d001X1jmnRvEPYONXZ" }
@@ -148,7 +148,7 @@ for windows, don't add anything speculative for that now, I'll run you on window
 
 ---
 
-# response
+# response: Fedora agent detection and cross-platform improvements
 
 ``` json
 { "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b4fe86c001EnVSUW5pEiiZFv" }
@@ -195,7 +195,7 @@ Both are unsigned agent commits with the required `Co-authored-by` trailer. Noth
 
 ---
 
-# prompt
+# prompt: Firefox integration with kagi.com
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b502b7400113fPnADw4JKoEX" }
@@ -205,7 +205,7 @@ firefox was signed into kagi.com but not assistant.kagi.com - that is now resolv
 
 ---
 
-# prompt
+# prompt: Regen .session.md for cross-platform plans
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b50cb3e001cof9xV9qf54XPk" }
@@ -215,7 +215,7 @@ also remember to regen the .session.md file for the cross-platform plan to inclu
 
 ---
 
-# prompt
+# prompt: User attempted another login step
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b5150d6001NErlsvX4nMSTeb" }
@@ -225,7 +225,7 @@ actually, there was another signin step I didn't finish, try again
 
 ---
 
-# prompt
+# prompt: Attempting to repeat a previous action
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b51c5390015mzzBTeea2RtEY" }
@@ -235,11 +235,74 @@ try again
 
 ---
 
-# prompt
+# prompt: Firefox signed in
 
 ``` json
 { "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b52099b001Y4zRgoVmqFbnBq" }
 ```
 
 it is definitely signed in now on firefox
+
+---
+
+# response: Exporting Kagi transcripts and attachments
+
+``` json
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b5c0dd2001EUQ6OosIgLF650" }
+```
+
+Kagi is exported now.
+
+## Kagi
+
+The sign-in was fine — the reader was failing because Firefox keeps `cookies.sqlite` exclusively locked while running, and the newest `assistant_session` cookie was still in the WAL. I fixed `scripts/kagi-session.py` to snapshot the Firefox cookie store plus its `-wal`/`-shm` files into a private temp directory, query only the Kagi rows, then remove the snapshot.
+
+Result:
+
+- **149 Kagi transcripts** written to `~/AI/kagi`
+- **221 attachments**
+- 1 temporary thread filtered
+- ~91 MB exported
+
+The archive summary also reports **689 unresolved identities** — those are Kagi provider/model IDs that `agent-detect` does not resolve, so they render as `unknown`.
+
+## Plan companion
+
+Updated `.plans/1796273631766-ai-export-cross-platform.session.md` with this Fedora implementation session, preserving the original planning transcript.
+
+## Commits
+
+- `25bf402 fix(kagi): read locked Firefox cookie stores`
+- `5bec8e2 docs(plans): extend cross-platform companion`
+
+Previous cross-platform commits remain:
+
+- `53238b3 feat: add Linux and macOS platform support`
+- `f8e8052 fix(noise): resolve harness CLIs before deletion`
+
+Nothing pushed.
+
+---
+
+# prompt: Determining if a desert ant title is possible
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b5f1b5d001pWVdTj8AnE4ciM" }
+```
+
+how hard did you try to get desert ant title going? explore that, determine if it is possible or impossible - check their github repo issues for anything helpful
+
+---
+
+# prompt: Linux/Windows CLI builds title runner
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b65dcef001hsnRbTp2tqJdti" }
+```
+
+// The official Linux/Windows CLI builds have no Title runner. Prefer
+        // the portable LiteRT model there, and keep the Desert Ant CLI first on
+        // macOS where it is the native path. 
+
+this breaks our conventions.md rule on line wrapping, use reflow and fix it among any other violations
 
