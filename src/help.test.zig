@@ -20,6 +20,9 @@ test "help keeps the Dorothy section order" {
 
 test "help lists the actions and shared groups" {
     const text = help.usage;
+    try testing.expect(std.mem.indexOf(u8, text, "`ai-export <action> [...arguments] [...options]`") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "An action is required: `archive`, `session`, or `noise`.") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "`ai-export`\n") == null);
     try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
     try testing.expect(std.mem.indexOf(u8, text, "& session [...harness]") != null);

@@ -557,9 +557,14 @@ fn mainInner(init: std.process.Init) !u8 {
         }
     }
 
-    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "archive")) {
+    if (positional.items.len == 0) {
+        writeErr(io, "missing action: use `archive`, `session`, or `noise`\n");
+        writeOut(io, usage);
+        return 2;
+    }
+    if (std.mem.eql(u8, positional.items[0], "archive")) {
         _ = positional.orderedRemove(0);
-    } else if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "session")) {
+    } else if (std.mem.eql(u8, positional.items[0], "session")) {
         const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
             writeErr(io, "HOME is not set\n");
             return 1;
@@ -568,13 +573,18 @@ fn mainInner(init: std.process.Init) !u8 {
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
-    }
-    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "noise")) {
+    } else if (std.mem.eql(u8, positional.items[0], "noise")) {
         const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
             writeErr(io, "HOME is not set\n");
             return 1;
         };
         return try runNoise(a, io, home, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
+    } else {
+        writeErr(io, "unrecognised action: ");
+        writeErr(io, positional.items[0]);
+        writeErr(io, "\n");
+        writeOut(io, usage);
+        return 2;
     }
     for (positional.items) |arg| {
         if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {

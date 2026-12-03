@@ -51,10 +51,9 @@ The default is the detected current session. Use `--session=<id>` and `--harness
 
 ### archive sessions
 
-`ai-export` archives every discovered session. `ai-export archive` is the explicit action:
+`ai-export archive` archives every discovered session. An action is required; a bare `ai-export` exits `2`.
 
 ```sh
-ai-export
 ai-export archive
 ai-export archive --harness=opencode
 ai-export archive --output=<dir>

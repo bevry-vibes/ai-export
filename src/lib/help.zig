@@ -11,7 +11,8 @@ pub const usage =
     \\Archive AI harness chats to Markdown and JSON files, and print one session transcript.
     \\
     \\USAGE:
-    \\`ai-export [...options] [<action> [...arguments]]`
+    \\`ai-export <action> [...arguments] [...options]`
+    \\An action is required: `archive`, `session`, or `noise`.
     \\
     \\OPTIONS:
     \\--help | -h | help
@@ -80,7 +81,7 @@ pub const usage =
     \\Full registry under `exit status registry` inside `DESIGN.md`
     \\
     \\EXAMPLES:
-    \\`ai-export`
+    \\`ai-export archive`
     \\    Archive every discovered harness session.
     \\`ai-export archive --harness=opencode`
     \\    Archive one harness.

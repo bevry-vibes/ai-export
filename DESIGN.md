@@ -158,6 +158,8 @@ Harness stores are never written to directly. `ai-export noise delete --from-har
 
 ## advanced options
 
+An action is required for data operations: `archive`, `session`, or `noise`. A bare `ai-export` exits `2`; `--help` and `--version` still work alone.
+
 - `--output=<dir>` changes the destination (default: `~/Documents/AI`).
 - `--harness=<id>` limits the run to one harness.
 - `--import-archives` reads every archive under `<output>/archives/` in addition to the harness stores.
@@ -201,3 +203,4 @@ The canonical exit statuses for `ai-export`.
 | Plan companions fail on an unresolved identity. | A companion must not carry a guessed model. | The policy changes. |
 | Redaction uses gitleaks for secrets and approved Desert Ant categories for identity and financial data. | It keeps false positives out. | The approved category list changes. |
 | The ZCode SQLite database is authoritative. | It contains every session, including sessions without rollout files. | ZCode removes the database or changes its schema. |
+| An action is required; `ai-export archive` is the only archive entry point. | Explicit actions keep the CLI unambiguous. | The CLI gains a default action again. |
