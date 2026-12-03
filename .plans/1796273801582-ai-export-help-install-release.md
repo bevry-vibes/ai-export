@@ -4,7 +4,7 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273801582-ai-export-help-install-release.session.md](1796273801582-ai-export-help-install-release.session.md)
 
-Status: proposal — for review, nothing implemented
+Status: implemented — awaiting review
 
 ## Context
 
