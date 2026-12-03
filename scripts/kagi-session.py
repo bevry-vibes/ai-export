@@ -25,10 +25,12 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import sqlite3
 import struct
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -259,24 +261,55 @@ def chromium_candidates(browser_id: str):
                     yield browser["label"], name, token
 
 
+def query_firefox_cookies(db: Path):
+    sql = (
+        "select host, name, value from moz_cookies "
+        "where name in (?, ?) and host like '%kagi%' "
+        "order by lastAccessed desc"
+    )
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=2)
+        try:
+            return con.execute(sql, COOKIE_NAMES).fetchall()
+        finally:
+            con.close()
+    except sqlite3.OperationalError as error:
+        # Firefox keeps an exclusive lock while running (and its newest cookie
+        # can still be in the WAL), so a read-only open can fail with
+        # "database is locked". Copy the store into a private temporary
+        # directory and query only the Kagi rows there.
+        if "locked" not in str(error).lower():
+            return []
+    except (sqlite3.Error, OSError):
+        return []
+
+    with tempfile.TemporaryDirectory(prefix="kagi-firefox-") as tmp:
+        snapshot = Path(tmp) / "cookies.sqlite"
+        try:
+            shutil.copyfile(db, snapshot)
+            for suffix in ("-wal", "-shm"):
+                sidecar = db.with_name(db.name + suffix)
+                if sidecar.is_file():
+                    shutil.copyfile(sidecar, snapshot.with_name(snapshot.name + suffix))
+        except OSError:
+            return []
+        try:
+            con = sqlite3.connect(snapshot, timeout=2)
+            try:
+                return con.execute(sql, COOKIE_NAMES).fetchall()
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            return []
+
+
 def firefox_candidates():
     for raw in FIREFOX_PATHS.get(SYSTEM, ()):
         base = normalize(raw)
         if not base.is_dir():
             continue
         for db in sorted(base.glob("*/cookies.sqlite")):
-            try:
-                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-                rows = con.execute(
-                    "select host, name, value from moz_cookies "
-                    "where name in (?, ?) and host like '%kagi%' "
-                    "order by lastAccessed desc",
-                    COOKIE_NAMES,
-                ).fetchall()
-                con.close()
-            except (sqlite3.Error, OSError):
-                continue
-            for _host, name, token in rows:
+            for _host, name, token in query_firefox_cookies(db):
                 if token:
                     yield "Firefox", name, token
 
