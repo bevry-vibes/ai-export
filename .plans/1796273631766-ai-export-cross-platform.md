@@ -4,7 +4,7 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273631766-ai-export-cross-platform.session.md](1796273631766-ai-export-cross-platform.session.md)
 
-Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, and Kagi export are validated; Windows Title/Redact execution and Windows ARM64 runtime remain unverified
+Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, Kagi export, and Desert Ant Title through `litert-lm` are validated; Desert Ant Redact and Windows ARM64 runtime remain unverified
 
 ## Progress
 
@@ -22,7 +22,8 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Windows CLI lookup prefers `.exe` and runs `.cmd`/`.bat` shims through `cmd.exe`; Recycle Bin cleanup uses `SHFileOperationW`.
 - [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge and prefers the Windows default browser.
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
-- [ ] Windows Title/Redact runtime validation remains optional; both tools are absent on the tested host, so `session` used the documented fallback flags.
+- [x] Windows Title runs through `litert-lm` v0.20.1 and the LiteRT model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`; the model generated the headings in this plan companion.
+- [ ] Desert Ant Redact execution on Windows remains unverified; the tool is absent on the tested host, so `session` used `--unsafe`.
 
 Windows runtime result: the final archive wrote 149 Kagi transcripts and 221 attachments, with 0 failures. The noise pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation.
 
@@ -42,7 +43,7 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 | `sqlite3` CLI | yes | yes | install separately |
 | `gitleaks` | yes | yes | install separately |
 | Desert Ant Redact CLI | documented Apple silicon | yes | no documented native CLI |
-| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm`; missing-tool fallback validated |
+| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm`; validated on Windows 10 |
 | `fm` title generation | Apple silicon | no | no |
 | `unzip` for archives | not needed | not needed | not needed |
 | Trash integration | `trash` | `gio trash` or `trash` | Recycle Bin via `SHFileOperationW`; permanent delete with warning on failure |
