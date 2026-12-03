@@ -14,23 +14,7 @@ const identity = @import("identity.zig");
 const redact = @import("redact.zig");
 const cache_mod = @import("cache.zig");
 const title_mod = @import("title.zig");
-
-pub const usage =
-    \\ai-export session — print one session transcript
-    \\
-    \\usage:
-    \\  ai-export session [--session=<session-id>] [--harness=<id>] [--cache=<path>] [--[no-]titles] [--only-prompts] [--unsafe]
-    \\
-    \\options:
-    \\  --session=<id>         session to print (default: the current detected session)
-    \\  --harness=<id>         limit discovery to one harness
-    \\  --cache=<path>         JSON cache of heading titles and pruned [harness, session, message, reason] tuples
-    \\  --[no-]titles          generate short heading titles with Desert Ant Title (default: on)
-    \\  --only-prompts         print the prompts only, without responses
-    \\  --unsafe               skip secret and identity redaction
-    \\  --help                 show this help
-    \\
-;
+const help = @import("help.zig");
 
 pub const Outcome = struct {
     exit: u8 = 0,
@@ -76,9 +60,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var titles = true;
     var cache_path: []const u8 = "";
     for (args) |arg| {
-        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            return .{ .stdout = usage };
-        } else if (std.mem.startsWith(u8, arg, "--session=")) {
+        if (std.mem.startsWith(u8, arg, "--session=")) {
             requested = arg["--session=".len..];
         } else if (std.mem.startsWith(u8, arg, "--harness=")) {
             harness = arg["--harness=".len..];
@@ -95,7 +77,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         } else {
             return .{
                 .exit = 2,
-                .stderr = try std.fmt.allocPrint(a, "unrecognised argument: {s}\n{s}", .{ arg, usage }),
+                .stderr = try std.fmt.allocPrint(a, "unrecognised argument: {s}\n{s}", .{ arg, help.usage }),
             };
         }
     }

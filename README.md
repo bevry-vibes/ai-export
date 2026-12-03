@@ -10,30 +10,63 @@ The old Dorothy `ai-sync` command imported TypingMind JSON exports into Anything
 
 Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-detect)'s session-store paths and Zig conventions. `agent-detect` remains the source of truth for which harnesses exist and where they keep their sessions; this project adds the transcript-reading and file-rendering half.
 
-## Requirements
+## installation
 
-- Zig 0.17.0 (installed into the gitignored `vendor/zig/` on first `./scripts/zig` call)
-- `sqlite3` on PATH for database-backed harnesses
-- [agent-detect](https://github.com/bevry-vibes/agent-detect) for provider/model identities — looked up as `AGENT_DETECT`, then `~/Projects/vibes/agent-detect/zig-out/bin/agent-detect`, then `agent-detect` on PATH
-- [gitleaks](https://github.com/gitleaks/gitleaks) for `ai-export session` technical-secret redaction — required unless `--unsafe` is passed
-- [Desert Ant Redact](https://desertant.com/models/redact/) for `ai-export session` identity and financial categories — the `desertant` (or `da`) CLI, required unless `--unsafe` is passed
-- [Desert Ant Title](https://desertant.com/models/title/) for `ai-export session` headings — the `desertant` (or `da`) CLI, required unless `--no-titles` is passed
+There is no npm or crates.io package. Download the prebuilt binary for the platform from the [latest release](https://github.com/bevry-vibes/ai-export/releases/latest):
 
-## Usage
+| binary | OS | arch |
+| --- | --- | --- |
+| [`ai-export-windows-x86_64.exe`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-windows-x86_64.exe) | Windows | x86_64 |
+| [`ai-export-windows-aarch64.exe`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-windows-aarch64.exe) | Windows | ARM64 |
+| [`ai-export-macos-x86_64`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-macos-x86_64) | macOS | Intel |
+| [`ai-export-macos-aarch64`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-macos-aarch64) | macOS | Apple silicon |
+| [`ai-export-linux-x86_64`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-linux-x86_64) | Linux | x86_64 |
+| [`ai-export-linux-aarch64`](https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-linux-aarch64) | Linux | ARM64 |
 
 ```sh
-./scripts/zig build                          # build into zig-out/bin
-./zig-out/bin/ai-export --dry-run            # discover sessions, write nothing
-./zig-out/bin/ai-export                      # export everything into ~/Documents/AI
-./zig-out/bin/ai-export --output=~/Documents/AI --harness=opencode
-./zig-out/bin/ai-export --version
-./zig-out/bin/ai-export session                  # print the current session transcript to stdout
-./zig-out/bin/ai-export session --only-prompts   # prompts only, for a plans provenance companion
-./zig-out/bin/ai-export session --no-titles      # skip Desert Ant Title headings
-./zig-out/bin/ai-export session --unsafe         # skip secret and identity redaction (not for committed output)
-./zig-out/bin/ai-export noise list               # review noise in both sources (default)
-./zig-out/bin/ai-export noise list --from-harness  # review only the harness side
-./zig-out/bin/ai-export noise delete --from-harness --from-export
+# example: linux x86_64 (sh) — substitute your platform's asset name
+curl -fLo ai-export https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-linux-x86_64
+chmod +x ai-export
+./ai-export --version
+```
+
+```powershell
+# example: windows x86_64 (powershell 7.6)
+Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/download/ai-export-windows-x86_64.exe -OutFile ai-export.exe
+.\ai-export.exe --version
+```
+
+The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
+
+## optional dependencies
+
+- `sqlite3` on PATH for database-backed harnesses.
+- [agent-detect](https://github.com/bevry-vibes/agent-detect) for provider and model identities.
+- [gitleaks](https://github.com/gitleaks/gitleaks) for session technical-secret redaction.
+- [Desert Ant](https://desertant.com/) for session identity and financial redaction, and heading titles.
+
+The release binary needs no Zig toolchain.
+
+## usage
+
+```sh
+ai-export                         # export every discovered session to ~/Documents/AI
+ai-export export --harness=opencode
+ai-export session                 # print the current session transcript
+ai-export noise list              # review noise sessions
+ai-export noise delete --from-harness
+```
+
+The remaining sections document the full export and session behaviour.
+
+### development
+
+Build from source with Zig 0.17.0:
+
+```sh
+./scripts/zig build
+./zig-out/bin/ai-export --dry-run
+./scripts/zig build test
 ```
 
 Options: `--output=<dir>` changes the destination; `--harness=<id>` limits the run to one harness; `--import-archives` rebuilds from all installed harness stores **and** every archive under `archives/` (a single full rebuild, with harness directories deleted first); `--no-title-generation` skips `fm respond` summaries; `--archive=<path>` ingests an ad-hoc external export (repeatable); `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` cookie from the environment; `--kagi-share=<id>` fetches one public Kagi share; `--include-noise` keeps agent-detect fixtures-capture sessions; `--dry-run` reports without writing; `--help` prints all options.

@@ -1,0 +1,41 @@
+// Help-text contract tests for the Dorothy help structure.
+
+const std = @import("std");
+const testing = std.testing;
+const help = @import("lib/help.zig");
+
+fn indexOf(text: []const u8, needle: []const u8) usize {
+    return std.mem.indexOf(u8, text, needle) orelse return std.math.maxInt(usize);
+}
+
+test "help keeps the Dorothy section order" {
+    const text = help.usage;
+    try testing.expect(indexOf(text, "ABOUT:") < indexOf(text, "USAGE:"));
+    try testing.expect(indexOf(text, "USAGE:") < indexOf(text, "OPTIONS:"));
+    try testing.expect(indexOf(text, "OPTIONS:") < indexOf(text, "ACTIONS:"));
+    try testing.expect(indexOf(text, "ACTIONS:") < indexOf(text, "OUTPUT OPTIONS:"));
+    try testing.expect(indexOf(text, "OUTPUT OPTIONS:") < indexOf(text, "EXIT STATUSES:"));
+    try testing.expect(indexOf(text, "EXIT STATUSES:") < indexOf(text, "EXAMPLES:"));
+}
+
+test "help lists the actions and shared groups" {
+    const text = help.usage;
+    try testing.expect(std.mem.indexOf(u8, text, "& export [...output] [...harness]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& session [...harness]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& noise delete [...output] [...harness] [...sources]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "OUTPUT OPTIONS:") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "HARNESS OPTIONS:") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "NOISE SOURCE OPTIONS:") != null);
+}
+
+test "help has one global help option and no focused help" {
+    const text = help.usage;
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, text, "--help"));
+    try testing.expect(std.mem.indexOf(u8, text, "--help | -h | help") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "--version | -V | version") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "Print the `ai-export` version.") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "--archive=...<path>") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "[0]  success") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "Full registry under `exit status registry` inside `DESIGN.md`") != null);
+}

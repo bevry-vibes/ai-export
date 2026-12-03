@@ -18,56 +18,10 @@ const kagi = @import("lib/kagi.zig");
 const noise = @import("lib/noise.zig");
 const prune = @import("lib/prune.zig");
 const session_mod = @import("lib/session.zig");
+const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
 
-pub const usage =
-    \\ai-export — export harness chats to Markdown and JSON files
-    \\
-    \\usage:
-    \\  ai-export [options]
-    \\  ai-export session         print one session transcript to stdout
-    \\  ai-export noise list       list agent-detect noise sessions in harness stores
-    \\  ai-export noise delete     delete those noise sessions from the harnesses
-    \\
-    \\options:
-    \\  --output=<dir>     output directory (default: ~/Documents/AI)
-    \\  --harness=<id>     export only one harness (opencode, kilo, cline, dsh, zcode, ...)
-    \\  --archive=<path>   ingest an external export (repeatable)
-    \\  --kagi             fetch Kagi Assistant chats (needs KAGI_SESSION)
-    \\  --kagi-share=<id>  fetch one public Kagi share
-    \\  --import-archives   also import every archive under <output>/archives
-    \\  --purge             delete harness directories and reports before writing
-    \\  --no-title-generation  skip fm respond title summaries
-    \\  --include-noise    keep agent-detect fixtures-capture sessions
-    \\  --dry-run          discover and report, write nothing
-    \\  --version          print the version
-    \\  --help             show this help
-    \\
-    \\files per session:
-    \\  <harness>/yyyy-mm-dd hh-mm - <session-id> - <title>.md
-    \\  <harness>/yyyy-mm-dd hh-mm - <session-id> - <title>.json
-    \\  <harness>/attachments/yyyy-mm-dd hh-mm - <session-id> - <attachment>.<ext>
-    \\
-;
-
-pub const noise_usage =
-    \\ai-export noise — list or delete agent-detect noise sessions in harness stores
-    \\
-    \\usage:
-    \\  ai-export noise list [--from-harness] [--from-export] [--harness=<id>] [--output=<dir>]
-    \\  ai-export noise delete (--from-harness | --from-export) [--harness=<id>] [--output=<dir>]
-    \\
-    \\  list    group sessions into: in both, only in export, only in harness
-    \\  delete  remove noise from the sources named by --from-harness / --from-export
-    \\
-    \\options:
-    \\  --from-harness   include harness stores (list defaults to both sources)
-    \\  --from-export    include the export directory (delete requires one or both)
-    \\  --harness=<id>   limit to one harness
-    \\  --output=<dir>   export directory (default: ~/Documents/AI)
-    \\  --help           show this help
-    \\
-;
+pub const usage = help.usage;
 
 var log_output: ?[]const u8 = null;
 
@@ -77,7 +31,7 @@ fn appendLog(io: std.Io, name: []const u8, text: []const u8) void {
     const a = std.heap.page_allocator;
     const path = std.fs.path.join(a, &.{ root, name }) catch return;
     var bytes: []const u8 = text;
-    if (std.Io.Dir.cwd().readFileAlloc(io, path, a, @enumFromInt(@as(u64, 16 << 20)))) |old| {
+    if (std.Io.Dir.cwd().readFileAlloc(io, path, a, @fromBackingInt(@intCast(@as(u64, 16 << 20))))) |old| {
         bytes = std.mem.concat(a, u8, &.{ old, text }) catch text;
     } else |_| {}
     std.Io.Dir.cwd().writeFile(io, .{ .sub_path = path, .data = bytes }) catch {};
@@ -127,7 +81,10 @@ fn poorTitle(title: []const u8) bool {
     if (title.len > 55 or title.len < 8) return true;
     if (std.mem.indexOf(u8, title, "...") != null or std.mem.indexOf(u8, title, "…") != null) return true;
     var has_alnum = false;
-    for (title) |c| if (std.ascii.isAlphanumeric(c)) { has_alnum = true; break; };
+    for (title) |c| if (std.ascii.isAlphanumeric(c)) {
+        has_alnum = true;
+        break;
+    };
     return !has_alnum;
 }
 
@@ -385,14 +342,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
     var from_harness = false;
     var from_export = false;
     for (args) |arg| {
-        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
-            writeOut(io, noise_usage);
-            return 0;
-        } else if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V")) {
-            writeOut(io, build_options.version);
-            writeOut(io, "\n");
-            return 0;
-        } else if (std.mem.eql(u8, arg, "list")) {
+        if (std.mem.eql(u8, arg, "list")) {
             if (action != .none) return error.NoiseActionConflict;
             action = .list;
         } else if (std.mem.eql(u8, arg, "delete")) {
@@ -410,17 +360,17 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
             writeErr(io, "unrecognised argument: ");
             writeErr(io, arg);
             writeErr(io, "\n");
-            writeOut(io, noise_usage);
+            writeOut(io, usage);
             return 2;
         }
     }
     if (action == .none) {
-        writeOut(io, noise_usage);
+        writeOut(io, usage);
         return 2;
     }
     if (action == .delete and !from_harness and !from_export) {
         writeErr(io, "noise delete requires --from-harness and/or --from-export\n");
-        writeOut(io, noise_usage);
+        writeOut(io, usage);
         return 2;
     }
     if (action == .list and !from_harness and !from_export) {
@@ -471,8 +421,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
                 both += 1;
                 const shape = noise.shape(candidate.session);
                 const cwd = prune.inspectDir(candidate.session);
-                try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems,
-                    try prune.showCommand(a, candidate.session, cwd));
+                try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems, try prune.showCommand(a, candidate.session, cwd));
             }
             if (from_export) {
                 writeOut(io, "\n== only in our export ==\n");
@@ -480,8 +429,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
                     const key = try keyOf(a, entry.harness, entry.id);
                     if (harness_keys.contains(key)) continue;
                     export_only += 1;
-                    try writeNoiseLine(a, io, widths, entry.harness, entry.id, entry.cwd, entry.matched, entry.users, entry.systems,
-                        try std.fmt.allocPrint(a, "cat {s}", .{entry.json_path}));
+                    try writeNoiseLine(a, io, widths, entry.harness, entry.id, entry.cwd, entry.matched, entry.users, entry.systems, try std.fmt.allocPrint(a, "cat {s}", .{entry.json_path}));
                 }
             }
             if (from_harness) {
@@ -491,9 +439,8 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
                     if (export_index.contains(key)) continue;
                     harness_only += 1;
                     const shape = noise.shape(candidate.session);
-                const cwd = prune.inspectDir(candidate.session);
-                try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems,
-                    try prune.showCommand(a, candidate.session, cwd));
+                    const cwd = prune.inspectDir(candidate.session);
+                    try writeNoiseLine(a, io, widths, candidate.session.harness, candidate.session.id, cwd, candidate.matched, shape.users, shape.systems, try prune.showCommand(a, candidate.session, cwd));
                 }
             }
             var summary: std.ArrayList(u8) = .empty;
@@ -594,7 +541,25 @@ fn mainInner(init: std.process.Init) !u8 {
     _ = args.skip();
     var positional: std.ArrayList([]const u8) = .empty;
     while (args.next()) |arg| try positional.append(a, arg);
-    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "session")) {
+
+    // Version and help win over every action, including focused action help.
+    for (positional.items) |arg| {
+        if (std.mem.eql(u8, arg, "--version") or std.mem.eql(u8, arg, "-V") or std.mem.eql(u8, arg, "version")) {
+            writeOut(io, build_options.version);
+            writeOut(io, "\n");
+            return 0;
+        }
+    }
+    for (positional.items) |arg| {
+        if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "help")) {
+            writeOut(io, usage);
+            return 0;
+        }
+    }
+
+    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "export")) {
+        _ = positional.orderedRemove(0);
+    } else if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "session")) {
         const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
             writeErr(io, "HOME is not set\n");
             return 1;
@@ -758,7 +723,7 @@ fn mainInner(init: std.process.Init) !u8 {
     if (!dry_run) try std.Io.Dir.cwd().createDirPath(io, archives_root);
     var title_cache = std.StringHashMap([]const u8).init(a);
     const cache_path = try std.fs.path.join(a, &.{ archives_root, ".title-cache.tsv" });
-    if (std.Io.Dir.cwd().readFileAlloc(io, cache_path, a, @enumFromInt(@as(u64, 4 << 20)))) |bytes| {
+    if (std.Io.Dir.cwd().readFileAlloc(io, cache_path, a, @fromBackingInt(@intCast(@as(u64, 4 << 20))))) |bytes| {
         var lines = std.mem.splitScalar(u8, bytes, '\n');
         while (lines.next()) |line| {
             if (line.len == 0) continue;
@@ -847,7 +812,8 @@ fn mainInner(init: std.process.Init) !u8 {
     progress.processed = sessions.items.len;
     try progress.write();
 
-    const summary = try std.fmt.allocPrint(a,
+    const summary = try std.fmt.allocPrint(
+        a,
         "scanned: {d} sessions · noise filtered: {d} · titled: {d} · quarantined: {d} · linked: {d} · exported: {d} · skipped: {d} · failed: {d} · attachments: {d} · collapsed: {d} · merged: {d} · cross-harness duplicates: {d} · conflicts: {d} · unresolved identities: {d}\noutput: {s}\n",
         .{ stats.scanned, noise_filtered, titled, quarantined, linked, if (writer) |w| w.written else 0, stats.skipped, stats.failed, if (writer) |w| w.attachment_count else 0, report.collapsed, report.merged, report.duplicates.len, report.conflicts.len, identities.unresolved, output },
     );
