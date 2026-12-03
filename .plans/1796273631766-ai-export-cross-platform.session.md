@@ -125,3 +125,121 @@ then we'll write a plan for:
 - having README.md include minimal use case install and install options (add the CI release pipline if it is missing)
 - use `agent-detect` as the inspiration
 
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b38b2da001gvkZ2QaByRxN4i" }
+```
+
+We are now on fedora, check that it works. If it works, run the noise purge, and the archive export. There is a plan for cross-platform support, continue with that plan. 
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b3f218d001X1jmnRvEPYONXZ" }
+```
+
+for windows, don't add anything speculative for that now, I'll run you on windows for that
+
+---
+
+# response
+
+``` json
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b4fe86c001EnVSUW5pEiiZFv" }
+```
+
+Done.
+
+## Fedora check
+
+- `./scripts/zig build test` — passed.
+- `./scripts/zig build dist` — all six targets built (Linux/macOS x86_64 + ARM64, Windows x86_64 + ARM64).
+- `ai-export --version` — `2026.12.3-4`.
+- `ai-export session --unsafe --only-prompts` — works; with Title missing it now warns and falls back to untitled headings.
+- Without `--unsafe`, redaction still fails closed because `gitleaks` is not installed on this host.
+
+The installed `agent-detect` was stale (`2026.10.27-1`) and could not detect this OpenCode session, so reciprocity failed. I installed the newer build from your local checkout (`2026.12.3-3`) to `~/.local/bin/agent-detect`; `check-reciprocal` now reports **is reciprocal**.
+
+## Purge and export
+
+- Noise purge: deleted **9** OpenCode `agent-detect fixtures capture` sessions, all through OpenCode’s own API. `0` ignored, `0` failed. `noise list` now reports `0 in both · 0 only in export · 0 only in harness`.
+- Archive export: wrote **258** sessions to `~/AI` (~23 MB). Latest incremental run: `2 exported · 256 unchanged · 1 skipped · 1 merged · 2 conflicts · 0 failed`.
+
+## Cross-platform plan
+
+Implemented on this branch:
+
+- Added `src/lib/platform.zig` with home/data/config/local-app-data roots, XDG support, path comparison, and Windows console UTF-8 setup.
+- Reworked `readers.zig` to per-OS store paths with macOS/Linux audits and fake-environment tests.
+- Added `src/lib/tool.zig` for `AGENT_DETECT`, `GITLEAKS`, `DESERTANT`, `sqlite3`, `fm`, `curl`, and harness CLI lookup.
+- Replaced `unzip` with Zig’s `std.zip`; added an end-to-end zip import test.
+- Replaced POSIX-only cleanup with `trash`/`gio trash`, and removed the Goose `/bin/sh` + `script` batch path in favour of one API call per session.
+- Title absence now warns once and falls back to untitled headings; redaction failures remain fatal.
+- Added the GitHub Actions test matrix (Ubuntu, macOS, Windows) and pinned-toolchain dist job.
+- Updated `README.md`, `DESIGN.md`, and the plan’s progress section.
+
+Per your instruction, Windows runtime path auditing and Title/Redact validation are explicitly deferred; I did not add speculative Windows paths.
+
+## Commits
+
+- `53238b3 feat: add Linux and macOS platform support`
+- `f8e8052 fix(noise): resolve harness CLIs before deletion`
+
+Both are unsigned agent commits with the required `Co-authored-by` trailer. Nothing was pushed.
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b502b7400113fPnADw4JKoEX" }
+```
+
+firefox was signed into kagi.com but not assistant.kagi.com - that is now resolved
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b50cb3e001cof9xV9qf54XPk" }
+```
+
+also remember to regen the .session.md file for the cross-platform plan to include this session's messages
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b5150d6001NErlsvX4nMSTeb" }
+```
+
+actually, there was another signin step I didn't finish, try again
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b51c5390015mzzBTeea2RtEY" }
+```
+
+try again
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc4c74d2affedOzl5I2ApQ2HK1", "message": "msg_23b52099b001Y4zRgoVmqFbnBq" }
+```
+
+it is definitely signed in now on firefox
+
