@@ -195,7 +195,7 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 
 ### Kagi browser session
 
-`scripts/kagi-session` discovers Chrome, Vivaldi, Edge, Firefox, and Safari profiles, reads only the Kagi session cookie (the current `assistant_session` or legacy `kagi_session`), validates it against the Kagi API, and keeps it in memory. macOS, Windows, and Linux are supported; Safari is macOS only and Edge is Windows only. On Windows the helper reads the default HTTPS handler from the registry and tries that browser first. Python 3 is required, plus the `cryptography` package for Chromium-based browsers (Chrome, Vivaldi, and Edge). Chrome and Edge on Windows use app-bound v20 cookie encryption, which this helper does not decrypt; Vivaldi, Firefox, or `KAGI_SESSION` remain the supported routes.
+`scripts/kagi-session` discovers Chrome, Vivaldi, Edge, Firefox, and Safari profiles, reads only the Kagi session cookie (the current `assistant_session` or legacy `kagi_session`), validates it against the Kagi API, and keeps it in memory. macOS, Windows, and Linux are supported; Safari is macOS only and Edge is Windows only. On Windows the helper reads the default HTTPS handler from the registry; on Linux it asks `xdg-settings`, `xdg-mime`, or `gio`, then falls back to `$BROWSER`. Both platforms try that browser first. On Linux, Chrome and Vivaldi also read their Flatpak config roots. Python 3 is required, plus the `cryptography` package for Chromium-based browsers (Chrome, Vivaldi, and Edge). Chrome and Edge on Windows use app-bound v20 cookie encryption, which this helper does not decrypt; Vivaldi, Firefox, or `KAGI_SESSION` remain the supported routes.
 
 ```sh
 ./scripts/kagi-session

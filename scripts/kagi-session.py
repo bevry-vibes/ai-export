@@ -4,8 +4,8 @@
 Maintainer helper for `ai-export archive --kagi`. It discovers Chrome, Vivaldi,
 Edge, Firefox, and Safari profiles, reads only the Kagi session cookie
 (`assistant_session`, or the legacy `kagi_session`), validates it against the
-Kagi API, and keeps it in memory. On Windows it prefers the default browser
-registered for HTTPS links. See `secrets.md` for the project's single-token
+Kagi API, and keeps it in memory. On Windows and Linux it prefers the browser
+that handles HTTPS links. See `secrets.md` for the project's single-token
 browser-session override.
 
 Usage:
@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import platform
+import shlex
 import shutil
 import sqlite3
 import struct
@@ -53,7 +54,10 @@ CHROMIUM_BROWSERS = {
         "label": "Chrome",
         "paths": {
             "Darwin": "~/Library/Application Support/Google/Chrome",
-            "Linux": "~/.config/google-chrome",
+            "Linux": (
+                "~/.config/google-chrome",
+                "~/.var/app/com.google.Chrome/config/google-chrome",
+            ),
             "Windows": "%LOCALAPPDATA%/Google/Chrome/User Data",
         },
         "mac_service": ("Chrome Safe Storage", "Chrome"),
@@ -63,7 +67,10 @@ CHROMIUM_BROWSERS = {
         "label": "Vivaldi",
         "paths": {
             "Darwin": "~/Library/Application Support/Vivaldi",
-            "Linux": "~/.config/vivaldi",
+            "Linux": (
+                "~/.config/vivaldi",
+                "~/.var/app/com.vivaldi.Vivaldi/config/vivaldi",
+            ),
             "Windows": "%LOCALAPPDATA%/Vivaldi/User Data",
         },
         "mac_service": ("Vivaldi Safe Storage", "Vivaldi"),
@@ -132,10 +139,89 @@ def windows_default_browser() -> str | None:
     return None
 
 
+def command_output(argv: tuple[str, ...]) -> str | None:
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def linux_browser_from_desktop(desktop: str) -> str | None:
+    value = desktop.lower()
+    if "firefox" in value:
+        return "firefox"
+    if "google-chrome" in value or "google.chrome" in value or value.startswith("chrome-"):
+        return "chrome"
+    if "vivaldi" in value:
+        return "vivaldi"
+    if "microsoft-edge" in value or "microsoftedge" in value:
+        return "edge"
+    return None
+
+
+def linux_browser_from_browser_env(value: str | None) -> str | None:
+    """Map the first usable entry of the XDG colon-separated $BROWSER list."""
+    if not value:
+        return None
+    for entry in value.split(":"):
+        try:
+            argv = shlex.split(entry)
+        except ValueError:
+            continue
+        if not argv:
+            continue
+        name = os.path.basename(argv[0]).lower()
+        if name in ("firefox", "firefox-esr"):
+            return "firefox"
+        if name in ("chrome", "google-chrome", "google-chrome-stable"):
+            return "chrome"
+        if name.startswith("vivaldi"):
+            return "vivaldi"
+        if name.startswith("microsoft-edge"):
+            return "edge"
+    return None
+
+
+def linux_gio_default_browser() -> str | None:
+    output = command_output(("gio", "mime", "x-scheme-handler/https"))
+    if not output:
+        return None
+    for line in output.splitlines():
+        # The default line is localized, but it is the only line with both a colon and a desktop id.
+        if ":" not in line or ".desktop" not in line:
+            continue
+        desktop = line.rsplit(":", 1)[1].strip()
+        if desktop.endswith(".desktop"):
+            return desktop
+    return None
+
+
+def linux_default_browser() -> str | None:
+    """Read the HTTPS handler from the desktop, then fall back to $BROWSER."""
+    for argv in (
+        ("xdg-settings", "get", "default-web-browser"),
+        ("xdg-mime", "query", "default", "x-scheme-handler/https"),
+    ):
+        desktop = command_output(argv)
+        browser = linux_browser_from_desktop(desktop) if desktop else None
+        if browser:
+            return browser
+    desktop = linux_gio_default_browser()
+    browser = linux_browser_from_desktop(desktop) if desktop else None
+    if browser:
+        return browser
+    return linux_browser_from_browser_env(os.environ.get("BROWSER"))
+
+
 def default_browser() -> str | None:
-    # Only Windows default detection is verified here; other platforms keep the fixed candidate order.
     if SYSTEM == "Windows":
         return windows_default_browser()
+    if SYSTEM == "Linux":
+        return linux_default_browser()
     return None
 
 
@@ -273,37 +359,40 @@ def chromium_key(browser: dict, base: Path) -> bytes | None:
 
 def chromium_candidates(browser_id: str):
     browser = CHROMIUM_BROWSERS[browser_id]
-    raw = browser["paths"].get(SYSTEM)
-    if not raw:
+    raw_paths = browser["paths"].get(SYSTEM)
+    if not raw_paths:
         return
-    base = normalize(raw)
-    if not base.is_dir():
-        return
-    key = chromium_key(browser, base)
-    if key is None and SYSTEM != "Windows":
-        WARNINGS.add(f"{browser['label']} safe-storage key unavailable; allow keychain access or set KAGI_SESSION.")
-        return
-    for profile in sorted(base.iterdir()):
-        if not profile.is_dir():
+    if isinstance(raw_paths, str):
+        raw_paths = (raw_paths,)
+    for raw in raw_paths:
+        base = normalize(raw)
+        if not base.is_dir():
             continue
-        for db in (profile / "Cookies", profile / "Network" / "Cookies"):
-            if not db.is_file():
+        key = chromium_key(browser, base)
+        if key is None and SYSTEM != "Windows":
+            WARNINGS.add(f"{browser['label']} safe-storage key unavailable; allow keychain access or set KAGI_SESSION.")
+            continue
+        for profile in sorted(base.iterdir()):
+            if not profile.is_dir():
                 continue
-            try:
-                con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-                version = con.execute("select value from meta where key='version'").fetchone()
-                db_version = int(version[0]) if version else 0
-                rows = con.execute(COOKIE_SQL, COOKIE_NAMES).fetchall()
-                con.close()
-            except (sqlite3.Error, OSError):
-                continue
-            for host_key, name, encrypted in rows:
-                if SYSTEM == "Windows":
-                    token = decrypt_windows(encrypted, host_key, key, db_version)
-                else:
-                    token = decrypt_cbc(encrypted, host_key, key or b"", db_version)
-                if token:
-                    yield browser["label"], name, token
+            for db in (profile / "Cookies", profile / "Network" / "Cookies"):
+                if not db.is_file():
+                    continue
+                try:
+                    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+                    version = con.execute("select value from meta where key='version'").fetchone()
+                    db_version = int(version[0]) if version else 0
+                    rows = con.execute(COOKIE_SQL, COOKIE_NAMES).fetchall()
+                    con.close()
+                except (sqlite3.Error, OSError):
+                    continue
+                for host_key, name, encrypted in rows:
+                    if SYSTEM == "Windows":
+                        token = decrypt_windows(encrypted, host_key, key, db_version)
+                    else:
+                        token = decrypt_cbc(encrypted, host_key, key or b"", db_version)
+                    if token:
+                        yield browser["label"], name, token
 
 
 def query_firefox_cookies(db: Path):

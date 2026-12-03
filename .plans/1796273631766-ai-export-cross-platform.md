@@ -20,7 +20,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] README platform support table and DESIGN updates.
 - [x] Windows runtime path audit on Windows 10 x86_64: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush stores were read; the Goose and Copilot paths were corrected.
 - [x] Windows CLI lookup prefers `.exe` and runs `.cmd`/`.bat` shims through `cmd.exe`; Recycle Bin cleanup uses `SHFileOperationW`.
-- [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge and prefers the Windows default browser.
+- [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge, prefers the Windows default browser, and prefers the Linux HTTPS handler (`xdg-settings`, `xdg-mime`, `gio`, then `$BROWSER`).
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
 - [x] Windows Title runs through `litert-lm` v0.20.1 and the LiteRT model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`; the model generated the headings in this plan companion.
 - [x] Desert Ant Redact runs on Windows through the Windows CLI build merged in Desert-Ant-Labs/desert-ant-cli#10 (0.8.0, core 6.0.0) and through the LiteRT bridge. `ai-export session` now runs without `--unsafe`. Release 0.8.0 predates the merge, so the CLI stays a manual install until the next release.
