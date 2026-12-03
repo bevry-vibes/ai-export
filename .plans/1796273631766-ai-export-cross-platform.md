@@ -9,7 +9,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 ## Progress
 
 - [x] Platform path helpers (`homeDir`, `dataDir`, `configDir`, `localAppDataDir`, `pathEqual`) with fake-environment tests.
-- [x] Harness path audit for Linux and macOS, with per-OS rows and a fixture-style test per store.
+- [x] Harness path audit for Linux, macOS, and Windows, with per-OS rows and a fixture-style test per store.
 - [x] External tool lookup (`AGENT_DETECT`, `GITLEAKS`, `DESERTANT`, `sqlite3`, `fm`, `curl`, harness CLIs) with PATH and Windows suffix handling.
 - [x] Desert Ant Title absence now warns once and falls back to untitled headings; redaction still fails closed.
 - [x] Linux/Windows titles use the official Title LiteRT bundle through `litert-lm`; macOS keeps the native Desert Ant CLI. Model and executable are opt-in, with env overrides and clear missing-tool behavior.
@@ -18,7 +18,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Windows console code page set at startup; Windows binaries cross-compile.
 - [x] GitHub Actions test matrix (Ubuntu, macOS, Windows) and a pinned-toolchain cross-compile job.
 - [x] README platform support table and DESIGN updates.
-- [x] Windows runtime path audit on Windows 11 x86_64: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush stores were read; the Goose and Copilot paths were corrected.
+- [x] Windows runtime path audit on Windows 10 x86_64: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush stores were read; the Goose and Copilot paths were corrected.
 - [x] Windows CLI lookup prefers `.exe` and runs `.cmd`/`.bat` shims through `cmd.exe`; Recycle Bin cleanup uses `SHFileOperationW`.
 - [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge and prefers the Windows default browser.
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.

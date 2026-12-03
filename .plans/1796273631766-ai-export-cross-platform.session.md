@@ -309,7 +309,7 @@ this breaks our conventions.md rule on line wrapping, use reflow and fix it amon
 
 ---
 
-# prompt
+# prompt: Windows cross-platform support and Kagi export
 
 ``` json
 { "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b7ddde8001yyx6ogqVtsvMz6" }
@@ -319,7 +319,7 @@ we are now on windows, continue the cross-platform plan ad add support for windo
 
 ---
 
-# prompt
+# prompt: Battery suspend during the archive export
 
 ``` json
 { "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b9acbf9001CGODxMRX8b4ucJ" }
@@ -329,7 +329,7 @@ there was also an our of battery suspend during that long operation
 
 ---
 
-# prompt
+# prompt: Resume after an accidental interrupt
 
 ``` json
 { "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b9caf4f001fg6DuKFzTZbwcE" }
@@ -339,7 +339,7 @@ accidental interupt, continue
 
 ---
 
-# prompt
+# prompt: Another battery suspend during the archive
 
 ``` json
 { "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23babf312001Kw873Dt1tN83et" }
@@ -349,7 +349,7 @@ another battery suspend just occured
 
 ---
 
-# prompt
+# prompt: Windows .exe noise patterns
 
 ``` json
 { "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23bb2613f0015Mop5HhjVoYrPg" }
@@ -361,7 +361,7 @@ agent-detect-dev.exe fixtures capture
 
 ---
 
-# response
+# response: Windows runtime validation summary
 
 ``` json
 { "agent": "opencode-deepseek-deepseekv41flash", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23bbb4636001bieqcbu61VBvl8" }
@@ -372,7 +372,7 @@ The Windows implementation and runtime checks are committed. The final archive r
 
 ## Windows runtime validation
 
-- Windows 11 x86_64: `.\scripts\zig.cmd build test` and `.\scripts\zig.cmd build dist` pass.
+- Windows 10 x86_64: `.\scripts\zig.cmd build test` and `.\scripts\zig.cmd build dist` pass.
 - Harness stores: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush were read. The Goose and Copilot paths were corrected.
 - Cleanup: `.cmd`/`.bat` shims start through `cmd.exe`; export deletions use the Windows Recycle Bin.
 - Noise: added the `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` patterns. The pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation (aaif-goose/goose#13777).

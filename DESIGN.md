@@ -34,7 +34,7 @@ Session-store paths and message shapes come from [agent-detect](https://github.c
 | JSON session directories | cline, codewhale |
 | JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
-Adding a store is a table row in `src/lib/readers.zig`. Each row names platform roots (`home`, `data`, `config`, `app_data`) instead of hard-coded home paths, so `XDG_DATA_HOME`/`XDG_CONFIG_HOME` work on Linux, macOS keeps `~/Library/Application Support`, and Windows uses `%USERPROFILE%`, `%APPDATA%`, and `%LOCALAPPDATA%`. Windows store paths and their SQLite schemas were validated on Windows 11 x86_64. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
+Adding a store is a table row in `src/lib/readers.zig`. Each row names platform roots (`home`, `data`, `config`, `app_data`) instead of hard-coded home paths, so `XDG_DATA_HOME`/`XDG_CONFIG_HOME` work on Linux, macOS keeps `~/Library/Application Support`, and Windows uses `%USERPROFILE%`, `%APPDATA%`, and `%LOCALAPPDATA%`. Windows store paths and their SQLite schemas were validated on Windows 10 x86_64. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
 
 SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes/agent-detect) and the harnesses' own data roots:
 
@@ -48,7 +48,7 @@ SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes
 | copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | `%APPDATA%\Code\User\globalStorage\github.copilot-chat\session-store.db` |
 | crush | `<project>/.crush/crush.db` | same | same |
 
-File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 11.
+File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 10.
 
 
 The ZCode SQLite database at `~/.zcode/cli/db/db.sqlite` is authoritative. The legacy rollout JSONL files are not read because the database contains every rollout session and also sessions that have no rollout file. The reader uses the `session`, `message`, and `part` tables and accepts only text parts. Provider keys pass to agent-detect unchanged; agent-detect resolves the raw ZCode provider keys through the `zcode` provider variations.
@@ -200,6 +200,12 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 ```sh
 ./scripts/kagi-session
 KAGI_SESSION="$(./scripts/kagi-session --print)" ./zig-out/bin/ai-export archive --kagi
+```
+
+```powershell
+$env:KAGI_SESSION = .\scripts\kagi-session.cmd --print
+.\ai-export.exe archive --kagi
+Remove-Item Env:KAGI_SESSION
 ```
 
 `--print` refuses to write the token to a terminal; use command substitution. On Windows, run `scripts\kagi-session.cmd` or `python scripts\kagi-session.py`. On macOS, Chrome and Vivaldi may prompt for keychain access the first time; allow it or set `KAGI_SESSION` manually.
