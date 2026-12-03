@@ -37,8 +37,11 @@ const Fetch = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(self.a, &.{ "curl", "--silent", "--show-error", "--fail", "--max-time", "20", "--compressed", "-A", "ai-export/1.0", "-H", "Accept: application/json" });
         if (self.cookie) |token| {
+            // Kagi renamed the browser cookie to `assistant_session`; older
+            // deployments still read `kagi_session`. Send the one token under
+            // both names so either API generation authenticates.
             try argv.append(self.a, "-H");
-            try argv.append(self.a, try std.fmt.allocPrint(self.a, "Cookie: kagi_session={s}", .{token}));
+            try argv.append(self.a, try std.fmt.allocPrint(self.a, "Cookie: assistant_session={s}; kagi_session={s}", .{ token, token }));
         }
         try argv.append(self.a, url);
         var child = std.process.spawn(self.io, .{ .argv = argv.items, .stdout = .pipe, .stderr = .ignore }) catch return error.KagiRequestFailed;
@@ -108,7 +111,39 @@ fn nestedItems(value: std.json.Value, outer: []const u8, inner: []const u8) []co
     return &.{};
 }
 
-fn fetchAttachments(a: std.mem.Allocator, fetch: ?*Fetch, item: std.json.Value, out: *std.ArrayList(model.Attachment)) !void {
+/// The page cursor must be part of the cache key. Keying only by branch,
+/// revision and total count made every page read the first page's cache entry,
+/// which duplicated the first page up to the 20-page cap.
+fn pageCacheKey(a: std.mem.Allocator, branch_id: []const u8, page: usize, cursor: []const u8, revision: []const u8, count: u64) ![]u8 {
+    const cursor_hash = @as(u64, @truncate(std.hash.Wyhash.hash(0, cursor)));
+    return std.fmt.allocPrint(a, "messages-{s}-{d}-{x}-{s}-{d}.json", .{
+        branch_id,
+        page,
+        cursor_hash,
+        if (revision.len > 0) revision else "none",
+        count,
+    });
+}
+
+/// Kagi marks temporary threads with a non-empty `temporary_duration`
+/// (`24h`, `7d`, or `30d`). Permanent threads omit it or use null.
+fn isTemporary(conv: std.json.Value) bool {
+    if (conv != .object) return false;
+    const duration = model.jstr(conv.object, "temporary_duration") orelse return false;
+    return duration.len > 0;
+}
+
+/// A present `has_more: false` must stop paging; checking for the key alone
+/// keeps replaying the first page. Only a literal true continues.
+fn hasMore(value: std.json.Value) bool {
+    if (value != .object) return false;
+    const box = value.object.get("messages") orelse value;
+    if (box != .object) return false;
+    const flag = box.object.get("has_more") orelse return false;
+    return flag == .bool and flag.bool;
+}
+
+fn fetchAttachments(a: std.mem.Allocator, fetch: ?*Fetch, item: std.json.Value, out: *std.ArrayList(model.Attachment), message_id: []const u8, message_index: i64) !void {
     const f = fetch orelse return;
     if (item != .object) return;
     const atts = item.object.get("attachments") orelse return;
@@ -131,6 +166,8 @@ fn fetchAttachments(a: std.mem.Allocator, fetch: ?*Fetch, item: std.json.Value, 
             .source_path = url,
             .extension = try a.dupe(u8, ext),
             .data = bytes,
+            .message_id = message_id,
+            .message_index = message_index,
         });
     }
 }
@@ -141,7 +178,98 @@ fn addMessages(a: std.mem.Allocator, fetch: ?*Fetch, items: []const std.json.Val
         var messages: std.ArrayList(model.Message) = .empty;
         try normalize.collectMessages(a, item, &messages, 0);
         for (messages.items) |m| try out.append(a, m);
-        try fetchAttachments(a, fetch, item, attachments);
+        const last = if (out.items.len > 0) out.items[out.items.len - 1] else null;
+        const message_index: i64 = if (out.items.len > 0) @intCast(out.items.len - 1) else -1;
+        try fetchAttachments(a, fetch, item, attachments, if (last) |m| m.id else "", message_index);
+    }
+}
+
+/// Kagi returns branch pages newest-first. Sort the finished transcript by
+/// the API's microsecond timestamps, using original order to break ties.
+fn sortMessages(a: std.mem.Allocator, messages: *std.ArrayList(model.Message)) !void {
+    if (messages.items.len < 2) return;
+    const Ctx = struct {
+        items: []const model.Message,
+
+        fn lessThan(ctx: @This(), x: usize, y: usize) bool {
+            const tx = ctx.items[x].time;
+            const ty = ctx.items[y].time;
+            if (tx.len > 0 and ty.len > 0) {
+                const order = std.mem.order(u8, tx, ty);
+                if (order == .lt) return true;
+                if (order == .gt) return false;
+            } else if (tx.len > 0) {
+                return true;
+            } else if (ty.len > 0) {
+                return false;
+            }
+            return x < y;
+        }
+    };
+    const indices = try a.alloc(usize, messages.items.len);
+    for (indices, 0..) |*idx, i| idx.* = i;
+    std.mem.sort(usize, indices, Ctx{ .items = messages.items }, Ctx.lessThan);
+    var sorted: std.ArrayList(model.Message) = .empty;
+    try sorted.ensureTotalCapacity(a, messages.items.len);
+    for (indices) |idx| sorted.appendAssumeCapacity(messages.items[idx]);
+    messages.deinit(a);
+    messages.* = sorted;
+}
+
+fn dedupeMessages(a: std.mem.Allocator, messages: *std.ArrayList(model.Message)) void {
+    var seen = std.StringHashMap(void).init(a);
+    var i: usize = 0;
+    while (i < messages.items.len) {
+        const id = messages.items[i].id;
+        if (id.len == 0) {
+            i += 1;
+            continue;
+        }
+        const gop = seen.getOrPut(id) catch {
+            i += 1;
+            continue;
+        };
+        if (gop.found_existing) {
+            _ = messages.orderedRemove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn dedupeAttachments(a: std.mem.Allocator, attachments: *std.ArrayList(model.Attachment)) void {
+    var seen = std.StringHashMap(void).init(a);
+    var i: usize = 0;
+    while (i < attachments.items.len) {
+        const key = if (attachments.items[i].source_path.len > 0) attachments.items[i].source_path else attachments.items[i].title;
+        if (key.len == 0) {
+            i += 1;
+            continue;
+        }
+        const gop = seen.getOrPut(key) catch {
+            i += 1;
+            continue;
+        };
+        if (gop.found_existing) {
+            _ = attachments.orderedRemove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn remapAttachmentIndices(messages: []const model.Message, attachments: []model.Attachment) void {
+    for (attachments) |*att| {
+        if (att.message_id.len == 0) {
+            att.message_index = -1;
+            continue;
+        }
+        for (messages, 0..) |message, index| {
+            if (std.mem.eql(u8, message.id, att.message_id)) {
+                att.message_index = @intCast(index);
+                break;
+            }
+        }
     }
 }
 
@@ -159,8 +287,9 @@ fn addBranch(a: std.mem.Allocator, io: std.Io, fetch: *Fetch, branch: std.json.V
         else
             try std.fmt.allocPrint(a, "/branches/{s}/messages?limit=100", .{branch_id});
         const revision = model.firstTime(branch.object);
-        const cache_key = try std.fmt.allocPrint(a, "messages-{s}-{s}-{d}.json", .{ branch_id, if (revision.len > 0) revision else "none", @as(u64, @intCast(branch.object.count())) });
-        const bytes = fetch.getCached(path, cache_key, try std.fmt.allocPrint(a, "messages-{s}-", .{branch_id})) catch break;
+        const cache_key = try pageCacheKey(a, branch_id, page, if (before.len > 0) before else "first", revision, @intCast(branch.object.count()));
+        const fallback_prefix = try std.fmt.allocPrint(a, "messages-{s}-{d}-", .{ branch_id, page });
+        const bytes = fetch.getCached(path, cache_key, fallback_prefix) catch break;
         const value = parse(a, bytes) orelse break;
         const page_items = nestedItems(value, "messages", "items");
         if (page_items.len == 0) break;
@@ -175,12 +304,13 @@ fn addBranch(a: std.mem.Allocator, io: std.Io, fetch: *Fetch, branch: std.json.V
                 if (id.len > 0) before = id;
             }
         }
-        const has_more = if (value == .object)
-            (value.object.get("messages") orelse value).object.get("has_more") != null
-        else
-            false;
-        if (!has_more) break;
+        if (!hasMore(value)) break;
+        if (before.len == 0) break;
     }
+    dedupeMessages(a, &messages);
+    dedupeAttachments(a, &attachments);
+    try sortMessages(a, &messages);
+    remapAttachmentIndices(messages.items, attachments.items);
     if (messages.items.len == 0) {
         stats.skipped += 1;
         return;
@@ -197,7 +327,7 @@ fn addBranch(a: std.mem.Allocator, io: std.Io, fetch: *Fetch, branch: std.json.V
     });
 }
 
-pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(Session), stats: *Stats, tracker: ?*progress.Tracker, cache_root: []const u8) !void {
+pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(Session), stats: *Stats, tracker: ?*progress.Tracker, cache_root: []const u8, include_temporary: bool) !void {
     const token = env.get("KAGI_SESSION") orelse return;
     if (std.mem.trim(u8, token, " \t\r\n").len == 0) return;
 
@@ -209,6 +339,7 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
     var after_id: []const u8 = "";
     var seen = std.StringHashMap(void).init(a);
     var page: usize = 0;
+    var found: usize = 0;
     var total: usize = 0;
     while (page < 50) : (page += 1) {
         const path = if (after_id.len > 0)
@@ -226,6 +357,11 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
             if (id.len == 0) continue;
             if (seen.contains(id)) continue;
             try seen.put(try a.dupe(u8, id), {});
+            found += 1;
+            if (!include_temporary and isTemporary(conv)) {
+                stats.temporary += 1;
+                continue;
+            }
             total += 1;
             if (tracker) |t| try t.note("kagi:conversations", total, 0);
 
@@ -252,7 +388,7 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
         after_id = try a.dupe(u8, model.idOf(rows[rows.len - 1].object));
         if (after_id.len == 0) break;
     }
-    if (total == 0) return error.KagiNoConversationList;
+    if (found == 0) return error.KagiNoConversationList;
 }
 
 pub fn collectShare(a: std.mem.Allocator, io: std.Io, share_uuid: []const u8, out: *std.ArrayList(Session), stats: *Stats, cache_root: []const u8) !void {
@@ -266,6 +402,10 @@ pub fn collectShare(a: std.mem.Allocator, io: std.Io, share_uuid: []const u8, ou
     var messages: std.ArrayList(model.Message) = .empty;
     var attachments: std.ArrayList(model.Attachment) = .empty;
     try addMessages(a, &fetch, itemsOf(value, "messages"), &messages, &attachments);
+    dedupeMessages(a, &messages);
+    dedupeAttachments(a, &attachments);
+    try sortMessages(a, &messages);
+    remapAttachmentIndices(messages.items, attachments.items);
     if (messages.items.len == 0) {
         stats.skipped += 1;
         return;
@@ -280,4 +420,83 @@ pub fn collectShare(a: std.mem.Allocator, io: std.Io, share_uuid: []const u8, ou
         .messages = try messages.toOwnedSlice(a),
         .attachments = try attachments.toOwnedSlice(a),
     });
+}
+
+test "kagi page cache keys separate pages and cursors" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const first = try pageCacheKey(a, "branch", 0, "first", "2026-01-01T00:00:00.000000", 10);
+    const page_one = try pageCacheKey(a, "branch", 1, "msg_1", "2026-01-01T00:00:00.000000", 10);
+    const other_cursor = try pageCacheKey(a, "branch", 1, "msg_2", "2026-01-01T00:00:00.000000", 10);
+    try std.testing.expect(!std.mem.eql(u8, first, page_one));
+    try std.testing.expect(!std.mem.eql(u8, page_one, other_cursor));
+}
+
+test "kagi hasMore requires a literal true" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const false_value = parse(a, "{\"messages\":{\"items\":[],\"has_more\":false}}").?;
+    const true_value = parse(a, "{\"messages\":{\"items\":[],\"has_more\":true}}").?;
+    const missing = parse(a, "{\"messages\":{\"items\":[]}}").?;
+    try std.testing.expect(!hasMore(false_value));
+    try std.testing.expect(hasMore(true_value));
+    try std.testing.expect(!hasMore(missing));
+}
+
+test "kagi marks temporary threads by temporary_duration" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expect(isTemporary(parse(a, "{\"temporary_duration\":\"24h\"}").?));
+    try std.testing.expect(isTemporary(parse(a, "{\"temporary_duration\":\"7d\"}").?));
+    try std.testing.expect(!isTemporary(parse(a, "{\"temporary_duration\":null}").?));
+    try std.testing.expect(!isTemporary(parse(a, "{}").?));
+}
+
+test "kagi remaps attachment indices after sorting" {
+    const messages = [_]model.Message{
+        .{ .id = "new", .role = "assistant", .time = "2026-01-01T00:00:02" },
+        .{ .id = "old", .role = "user", .time = "2026-01-01T00:00:01" },
+    };
+    var attachments = [_]model.Attachment{
+        .{ .message_id = "old" },
+        .{ .message_id = "new" },
+    };
+    remapAttachmentIndices(&messages, &attachments);
+    try std.testing.expectEqual(@as(i64, 1), attachments[0].message_index);
+    try std.testing.expectEqual(@as(i64, 0), attachments[1].message_index);
+}
+
+test "kagi dedupes repeated page messages and attachments" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var messages: std.ArrayList(model.Message) = .empty;
+    try messages.append(a, .{ .id = "a", .role = "user" });
+    try messages.append(a, .{ .id = "a", .role = "user" });
+    try messages.append(a, .{ .id = "b", .role = "assistant" });
+    dedupeMessages(a, &messages);
+    try std.testing.expectEqual(@as(usize, 2), messages.items.len);
+    var attachments: std.ArrayList(model.Attachment) = .empty;
+    try attachments.append(a, .{ .source_path = "https://example.test/a.jpg" });
+    try attachments.append(a, .{ .source_path = "https://example.test/a.jpg" });
+    try attachments.append(a, .{ .source_path = "https://example.test/b.jpg" });
+    dedupeAttachments(a, &attachments);
+    try std.testing.expectEqual(@as(usize, 2), attachments.items.len);
+}
+
+test "kagi sorts branch messages oldest first" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var messages: std.ArrayList(model.Message) = .empty;
+    try messages.append(a, .{ .role = "assistant", .time = "2026-01-01T00:00:02" });
+    try messages.append(a, .{ .role = "user", .time = "2026-01-01T00:00:01" });
+    try messages.append(a, .{ .role = "assistant", .time = "2026-01-01T00:00:03" });
+    try sortMessages(a, &messages);
+    try std.testing.expectEqualStrings("2026-01-01T00:00:01", messages.items[0].time);
+    try std.testing.expectEqualStrings("2026-01-01T00:00:02", messages.items[1].time);
+    try std.testing.expectEqualStrings("2026-01-01T00:00:03", messages.items[2].time);
 }
