@@ -72,7 +72,11 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addImport("build_options", build_options.createModule());
-        const install = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = .{ .custom = t.name } } });
+        const name = if (t.query.os_tag == .windows)
+            b.fmt("ai-export-{s}.exe", .{t.name})
+        else
+            b.fmt("ai-export-{s}", .{t.name});
+        const install = b.addInstallArtifact(exe, .{ .dest_sub_path = name });
         dist.dependOn(&install.step);
     }
 }

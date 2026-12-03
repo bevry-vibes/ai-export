@@ -59,6 +59,7 @@ docs/
 # zig
 .zig-cache/
 zig-out/
+bin/
 vendor/zig/
 zig-pkg/
 *.zig-cache
