@@ -644,7 +644,7 @@ Scanned the Desert Ant docs, model cards, and issues. The last gap was external:
 
 - **Redact model:** 24.5MB `int8` LiteRT `.tflite`; the model card lists Windows. The repo includes `redact.tflite`, `tokenizer.json`, `config.json`, and `labels.json`.
 - **Released CLI:** macOS and Linux only.
-- **Windows CLI:** [Desert-Ant-Labs/desert-ant-cli#10](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/10) adds Windows x64 support, `install.ps1`, and DLL packaging. It is open, not merged.
+- **Windows CLI:** [Desert-Ant-Labs/desert-ant-cli#10](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/10) adds Windows x64 support, `install.ps1`, and DLL packaging. It merged on 2026-12-03; release 0.8.0 predates the merge.
 - **Windows CLI status:** The Windows package job passes. The verify job still fails the smoke test without ffmpeg. Redact works without ffmpeg.
 - **Windows requirements:** Microsoft Visual C++ Redistributable. The CLI caches models under `%TEMP%\desert-ant-models`.
 - **Title:** The Windows CLI does not support Title. The `litert-lm` Title path remains necessary.
@@ -668,7 +668,7 @@ The details are in `DESIGN.md`, the plan, and the companion. Commit:
 714667d docs: validate Desert Ant Redact on Windows
 ```
 
-Caveat: the Windows CLI comes from an unmerged PR, so a future release should replace this manual install.
+Caveat: the Windows CLI comes from the now-merged PR #10, but release 0.8.0 predates it. The next release should replace this manual install.
 
 ---
 
@@ -730,5 +730,16 @@ okay, do them as the same pr if it is helpful
 - Noise: added the `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` patterns. The pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation (aaif-goose/goose#13777).
 - Kagi: the helper reads Edge, prefers the Windows default browser, and hashes the cache revision so the file name is valid on Windows. The final archive wrote 149 Kagi transcripts and 221 attachments with 0 failures.
 - Final noise check: 0 in both sources, 0 only in the export, 87 only in harnesses.
-- Desert Ant follow-up: Desert-Ant-Labs/desert-ant-cli#12 tracks Title on Windows, #13 tracks the released Redact build, and Desert-Ant-Labs/desert-ant-cli#10 has a Windows 10 validation comment. Desert-Ant-Labs/desert-ant-core#264 adds Title through LiteRT-LM on Linux and Windows. Desert-Ant-Labs/desert-ant-cli#14 is the draft CLI Title runner.
+- Desert Ant follow-up: #10 merged on 2026-12-03, so the Windows x64 CLI is on `main` and waits for the next release. Desert-Ant-Labs/desert-ant-cli#12 tracks Title on Windows, #13 tracks the released Redact build, Desert-Ant-Labs/desert-ant-core#264 adds Title through LiteRT-LM on Linux and Windows and is rebased onto 6.0.1, and Desert-Ant-Labs/desert-ant-cli#14 is the draft CLI Title runner rebased onto main.
 - Commits: `95fccff feat: add Windows runtime support`, `c8e836d docs(plans): record the Windows validation session`, `e3ce109 docs: tighten README and title the Windows session`, `4b26684 docs: validate Desert Ant Title on Windows`, `714667d docs: validate Desert Ant Redact on Windows`, and `28da4d4 feat(redact): add a Windows LiteRT bridge`.
+
+---
+
+# update: Desert Ant CLI #10 merged
+
+On 2026-12-03, [Desert-Ant-Labs/desert-ant-cli#10](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/10) merged into `main`. Release 0.8.0 predates the merge, so the next release carries `desertant-windows-x86_64.zip`.
+
+- `ai-export` needs no code change. It already prefers the Desert Ant CLI and falls back to the LiteRT bridge when the installed CLI lacks Redact.
+- Desert-Ant-Labs/desert-ant-core#264 was rebased onto upstream `main` after 6.0.1. The rebase carried the new `backend` parameter into `dal_title_open`; Linux and Windows now pass `"cpu"` like Android. The pull request is mergeable.
+- Desert-Ant-Labs/desert-ant-cli#14 was rebased onto `main` instead of the stale `feature/windows` branch. Its core pin and `CORE_REF` point at `balupton/desert-ant-core` commit `0424f385` until core #264 releases, so it stays a draft and its CI cannot pass yet.
+- Issues #12 and #13 now record the merge. #13 remains open only for the released Windows build.

@@ -212,16 +212,15 @@ Remove-Item Env:KAGI_SESSION
 
 ### Desert Ant on Windows
 
-The released Desert Ant CLI runs on macOS and Linux. The Windows x64 build in Desert-Ant-Labs/desert-ant-cli#10 runs Redact; that pull request is not merged or released yet.
+Windows x64 support merged into `desert-ant-cli` main through Desert-Ant-Labs/desert-ant-cli#10. The latest release, 0.8.0, predates that merge, so the next release will carry the Windows zip. Until then, use the `windows-x86_64` artifact from the merged pull request or the LiteRT bridge below.
 
-- Install the `windows-x86_64` zip from that pull request's CI run. The zip holds `desertant.exe` and the DLLs Windows does not ship.
-- Put the folder on PATH or set `DESERTANT` to `desertant.exe`.
+- The Windows zip holds `desertant.exe` and the DLLs Windows does not ship. Put the folder on PATH or set `DESERTANT` to `desertant.exe`.
 - The CLI needs the Microsoft Visual C++ Redistributable.
 - Redact uses the 24.5MB int8 LiteRT model and caches it under `%TEMP%\desert-ant-models`.
 - `gitleaks` still handles technical secrets. `ai-export session` runs both filters without `--unsafe`.
 - Title is not in the Windows CLI. `ai-export` uses the LiteRT Title model through `litert-lm` as documented above.
 
-The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The pull request builds the Windows zip, but its verify job still fails the Windows smoke gate without ffmpeg. Redact itself works without ffmpeg.
+The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The merge adds Windows to the CLI and release workflows; the next release will publish the zip.
 
 ### LiteRT Redact bridge
 

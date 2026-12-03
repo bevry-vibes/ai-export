@@ -4,7 +4,7 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273631766-ai-export-cross-platform.session.md](1796273631766-ai-export-cross-platform.session.md)
 
-Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, Kagi export, Desert Ant Title through `litert-lm`, and Desert Ant Redact through the Windows CLI build are validated; Windows ARM64 runtime remains unverified and the Windows Redact CLI is still an open pull request
+Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, Kagi export, Desert Ant Title through `litert-lm`, and Desert Ant Redact through the Windows CLI build are validated; Windows ARM64 runtime remains unverified and the Windows Redact CLI is merged but not released
 
 ## Progress
 
@@ -23,7 +23,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge and prefers the Windows default browser.
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
 - [x] Windows Title runs through `litert-lm` v0.20.1 and the LiteRT model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`; the model generated the headings in this plan companion.
-- [x] Desert Ant Redact runs on Windows through the official Windows CLI build from Desert-Ant-Labs/desert-ant-cli#10 (0.8.0, core 6.0.0). `ai-export session` now runs without `--unsafe`. The pull request is not merged yet; its Windows package builds, but its smoke gate still fails without ffmpeg. Redact works without ffmpeg.
+- [x] Desert Ant Redact runs on Windows through the Windows CLI build merged in Desert-Ant-Labs/desert-ant-cli#10 (0.8.0, core 6.0.0) and through the LiteRT bridge. `ai-export session` now runs without `--unsafe`. Release 0.8.0 predates the merge, so the CLI stays a manual install until the next release.
 - [x] Add `scripts/redact-session.py` as a LiteRT fallback for Windows hosts without the CLI. It uses the official int8 model through `ai-edge-litert`, 256-token windows, and deterministic checks for SSN, EIN, IBAN, and cards. Validated on Windows 10 with `AI_EXPORT_REDACT`.
 
 Windows runtime result: the final archive wrote 149 Kagi transcripts and 221 attachments, with 0 failures. The noise pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation. The final plan companion was generated with gitleaks and Desert Ant Redact, and its headings with Desert Ant Title.
@@ -43,7 +43,7 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 | `agent-detect` | Intel and ARM | x86_64 and ARM64 | x86_64 and ARM64 |
 | `sqlite3` CLI | yes | yes | install separately |
 | `gitleaks` | yes | yes | install separately |
-| Desert Ant Redact CLI | documented Apple silicon | yes | official Windows build in Desert-Ant-Labs/desert-ant-cli#10; validated on Windows 10 |
+| Desert Ant Redact CLI | documented Apple silicon | yes | Windows x64 merged in Desert-Ant-Labs/desert-ant-cli#10, pending release; validated on Windows 10 |
 | Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm`; validated on Windows 10 |
 | `fm` title generation | Apple silicon | no | no |
 | `unzip` for archives | not needed | not needed | not needed |
@@ -113,12 +113,12 @@ Apply the lookup to `agent-detect`, `gitleaks`, `desertant`, `sqlite3`, `fm`, `u
 
 ### 5. Define the Desert Ant fallback
 
-The Title model runs on Apple platforms only. The Redact model lists Apple, Linux, and Windows. The CLI documentation lists macOS and Linux, but the Windows CLI build in Desert-Ant-Labs/desert-ant-cli#10 runs Redact on Windows x64.
+The Title model runs on Apple platforms only. The Redact model lists Apple, Linux, and Windows. The CLI documentation lists macOS and Linux, but Windows x64 support merged through Desert-Ant-Labs/desert-ant-cli#10 and will ship in the next release.
 
 Do this:
 
 - On Linux, keep Redact and require `--no-titles` by default when Title is unavailable. Detect the failure and print one clear warning.
-- On Windows, install the Windows CLI build, put `desertant.exe` on PATH or set `DESERTANT`, and use its Redact command. Until that pull request is released, use the build or pass `--unsafe`.
+- On Windows, install a Desert Ant build with Windows support, put `desertant.exe` on PATH or set `DESERTANT`, and use its Redact command. Until the next release, use the build merged in Desert-Ant-Labs/desert-ant-cli#10, the LiteRT bridge, or pass `--unsafe`.
 - On every OS, make title failure non-fatal with `--no-titles`. Keep redaction failure fatal.
 - Add a test for each fallback path.
 
@@ -183,7 +183,7 @@ Each step must keep the macOS tests green.
 ## Risks and decisions
 
 - **Title needs a local model.** macOS uses the native CLI; Linux and Windows use the LiteRT model through `litert-lm`. A missing model warns and falls back to untitled headings.
-- **Redact on Windows depends on an unmerged CLI pull request.** The Windows build in Desert-Ant-Labs/desert-ant-cli#10 was validated on Windows 10, but it is not released yet. Until it is, install that build or use `--unsafe`; never silently skip redaction.
+- **Redact on Windows is merged but unreleased.** Windows x64 support merged in Desert-Ant-Labs/desert-ant-cli#10 and was validated on Windows 10, but release 0.8.0 predates it. Until the next release, install that build, use the LiteRT bridge, or pass `--unsafe`; never silently skip redaction.
 - **Harness paths drift.** `agent-detect` and `ai-export` duplicate the path knowledge. Add a fixture per row and check it against `agent-detect` releases.
 - **Zip support has a cost.** A Zig zip reader avoids a dependency but adds code. A platform branch is smaller but less uniform. Choose after a short spike.
 - **Windows ARM64 is build-only for now.** Test it when a hosted runner or local machine is available.
