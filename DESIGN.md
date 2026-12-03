@@ -34,7 +34,7 @@ Session-store paths and message shapes come from [agent-detect](https://github.c
 | JSON session directories | cline, codewhale |
 | JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
-Adding a store is a table row in `src/lib/readers.zig`. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape.
+Adding a store is a table row in `src/lib/readers.zig`. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
 
 The ZCode SQLite database at `~/.zcode/cli/db/db.sqlite` is authoritative. The legacy rollout JSONL files are not read because the database contains every rollout session and also sessions that have no rollout file. The reader uses the `session`, `message`, and `part` tables and accepts only text parts. Provider keys pass to agent-detect unchanged; agent-detect resolves the raw ZCode provider keys through the `zcode` provider variations.
 
@@ -44,10 +44,10 @@ Not covered yet: Claude Desktop's IndexedDB LevelDB store, Codex's secondary SQL
 
 ## output layout and naming
 
-Output files live under `~/Documents/AI` by default.
+Output files live under `~/AI` by default.
 
 ```
-~/Documents/AI/
+~/AI/
 ├── opencode/
 │   ├── 2026-08-13 20-11 - 7858be5c - Fixtures to JSON top weekly programming models.md
 │   ├── json/
@@ -60,6 +60,8 @@ Output files live under `~/Documents/AI` by default.
 ```
 
 The timestamp is the session's own creation time in UTC, rendered as `yyyy-mm-dd hh-mm`. The short id is a stable hash of the source session id. Titles keep human-readable spaces and punctuation; filesystem-hostile characters become spaces. When a source title is missing, truncated, or generic, the tool asks on-device `fm respond` for a single-line APFS-safe summary of the opening prompt; results are cached in `archives/.title-cache.tsv`.
+
+By default an existing Markdown/JSON pair is left alone when the session's `content_hash` still matches the latest store data; missing or changed sessions are written. `--overwrite` (or `--overwrite=yes`) clears the selected harness directories and regenerates every selected session, `--overwrite=changed` is the default, and `--overwrite=no` (or `--no-overwrite`) never modifies an existing pair. `--purge` deletes every generated harness directory and report, including other harnesses; `archives/` and `cache/` are always preserved.
 
 ## transcript format
 
@@ -99,7 +101,7 @@ There is no leading `# session` block; every entry carries a JSON metadata block
 
 `<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. Titles are enabled by default for `ai-export session`, matching redaction; pass `--no-titles` to omit the `: <title>` suffix. Bulk `.md` exports keep the headings without titles.
 
-Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `ai-export session` has no include flags for them. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records, and every message with its id, role and time. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
+Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `ai-export session` has no include flags for them. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records (with relative `attachments/<file>` output paths), and every message with its id, role and time. It starts with a `content_hash` (schema `ai-export/3`) over that data, excluding output paths; `--overwrite=changed` uses it to skip an unchanged pair. Downloaded attachments are linked from the Markdown: after the originating message when the source gives a message id, otherwise under a final `# attachments` section. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
 
 ## plan companions
 
@@ -136,9 +138,9 @@ Every message body is passed through two on-device filters by default, leaving t
 
 ## external archives and duplicates
 
-External archives (TypingMind JSON, Claude conversation exports, ChatGPT/OpenAI zip exports) are ingested with `--archive`; zip files are read in place, only their extracted contents are catalogued under `<output>/archives/<timestamp> - <harness>/`, and the transport zips are then moved to the Trash. For `--import-archives`, the maintainer relocates downloads into `archives/<timestamp> - <harness>/` first; the CLI only reads the paths it is given and never copies from the original download locations.
+External archives (TypingMind JSON, Claude conversation exports, ChatGPT/OpenAI zip exports) are ingested with `--archive`; zip files are read in place, only their extracted contents are catalogued under `<output>/archives/<timestamp> - <harness>/`, and the transport zips are then moved to the Trash. For `--import-archives`, the maintainer relocates downloads into `archives/<timestamp> - <harness>/` first; the CLI only reads the paths it is given and never copies from the original download locations. Archive import is **opt-in**: a plain `ai-export archive` reads only live harness stores, even when `archives/` is populated.
 
-Within a harness, exact copies collapse and an older transcript that is contained in a longer one is merged away — including repeated short tasks that picked up a fresh session id but kept the same title and opening prompt. Copies with identical prompts but different answers are treated as model comparisons and kept without a conflict entry; other divergent copies are kept and listed in `<output>/conflicts.json`. Dedupe runs on every invocation, not only when archives are supplied. Between harnesses, copies are **never** merged — `<output>/duplicates.json` records each pair as `exact`, `extended`, or `variant`, with the harnesses, titles, ids, and how many extra messages one side has. It also records a `confidence` and a `reason`. Three import paths are high confidence: ChatGPT → TypingMind, TypingMind → AnythingLLM, and ChatGPT → AnythingLLM (the chain). Other pairs only get a low-confidence ordering by timestamp. Bogus 1970 timestamps in TypingMind exports are ignored when inferring direction. High-confidence copies are written to `<output>/duplicates/<harness>/` instead of the harness directory, so the originals stay uncluttered.
+Within a harness, a repeated session id always collapses to one transcript — the best copy is kept, and divergent same-id copies are listed in `<output>/conflicts.json`. Exact copies collapse and an older transcript that is contained in a longer one is merged away — including repeated short tasks that picked up a fresh session id but kept the same title and opening prompt. Copies with identical prompts but different answers are treated as model comparisons and kept without a conflict entry; other divergent copies are kept and listed in `<output>/conflicts.json`. Dedupe runs on every invocation, not only when archives are supplied. Between harnesses, copies are **never** merged — `<output>/duplicates.json` records each pair as `exact`, `extended`, or `variant`, with the harnesses, titles, ids, and how many extra messages one side has. It also records a `confidence` and a `reason`. Three import paths are high confidence: ChatGPT → TypingMind, TypingMind → AnythingLLM, and ChatGPT → AnythingLLM (the chain). Other pairs only get a low-confidence ordering by timestamp. Bogus 1970 timestamps in TypingMind exports are ignored when inferring direction. High-confidence copies are written to `<output>/duplicates/<harness>/` instead of the harness directory, so the originals stay uncluttered.
 
 ## noise filtering and deletion
 
@@ -150,7 +152,7 @@ After reviewing that output, run `ai-export noise delete --from-harness` and/or 
 
 ## kagi cache
 
-Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Branch message pages are keyed by branch id, revision time and message count, so revived or extended threads refetch automatically; attachments are keyed by URL. If a request fails, the newest cached raw response for that endpoint is reused instead of dropping the data. The cache is preserved by `--purge`.
+Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Branch message pages are sorted oldest-first before rendering, keyed by branch id, page cursor, revision time and message count so pages cannot poison each other, and revived or extended threads refetch automatically; attachments are keyed by URL. If a request fails, the newest cached raw response for that page is reused instead of dropping the data. Kagi marks temporary threads with a non-empty `temporary_duration` (`24h`, `7d`, or `30d`); they are omitted from the export unless `--include-temporary` is passed. The cache is preserved by `--purge`; a full purge without `--kagi` removes the generated Kagi directory, and a later run with `KAGI_SESSION` regenerates it from the remote source.
 
 ## safety
 
@@ -160,17 +162,44 @@ Harness stores are never written to directly. `ai-export noise delete --from-har
 
 An action is required for data operations: `archive`, `session`, or `noise`. A bare `ai-export` exits `2`; `--help` and `--version` still work alone. A usage error prints the help and closes with an `ERROR:` line.
 
-- `--output=<dir>` changes the destination (default: `~/Documents/AI`).
-- `--harness=<id>` limits the run to one harness.
-- `--import-archives` reads every archive under `<output>/archives/` in addition to the harness stores.
-- `--purge` deletes harness directories and reports before writing.
+- `--output=<dir>` changes the destination (default: `~/AI`).
+- `--harness=<id>` limits every source to one harness, including archive import and Kagi.
+- `--import-archives` reads every archive under `<output>/archives/` in addition to the harness stores. It is opt-in.
+- `--purge` deletes every generated harness directory and report before writing, not only those this run writes. With `--harness`, only that harness is purged.
+- `--overwrite[=changed|yes|no] | --[no-]overwrite` controls regeneration. If omitted or `changed`, rewrite only when the session's `content_hash` differs. If disabled or `no`, never touch existing files. If enabled or `yes`, clear and regenerate every selected session.
 - `--archive=<path>` ingests an ad-hoc external export. Repeat the option for more than one archive.
-- `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` cookie from the environment.
+- `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` token from the environment; the token is sent as both the current `assistant_session` cookie and the legacy `kagi_session` cookie.
 - `--kagi-share=<id>` fetches one public Kagi share.
+- `--include-temporary` keeps Kagi threads marked temporary (`temporary_duration` of `24h`, `7d`, or `30d`). They are omitted by default.
 - `--no-title-generation` skips `fm respond` title summaries.
 - `--include-noise` keeps agent-detect fixture-capture sessions.
 - `--dry-run` reports without writing.
 - `--help` prints all options.
+
+## maintainer helpers
+
+### Kagi browser session
+
+`scripts/kagi-session` discovers Chrome, Vivaldi, Firefox, and Safari profiles, reads only the Kagi session cookie (the current `assistant_session` or legacy `kagi_session`), validates it against the Kagi API, and keeps it in memory. macOS, Windows, and Linux are supported; Safari is macOS only. Python 3 is required, plus the `cryptography` package for Chromium-based browsers (Chrome and Vivaldi).
+
+```sh
+./scripts/kagi-session
+KAGI_SESSION="$(./scripts/kagi-session --print)" ./zig-out/bin/ai-export archive --kagi
+```
+
+`--print` refuses to write the token to a terminal; use command substitution. On Windows, run `scripts\kagi-session.cmd` or `python scripts\kagi-session.py`. On macOS, Chrome and Vivaldi may prompt for keychain access the first time; allow it or set `KAGI_SESSION` manually.
+
+### iCloud output folders
+
+The default `~/AI` is outside iCloud. If `--output` points inside iCloud Drive, iCloud can restore deleted generations after a purge. On macOS, exclude that folder from iCloud sync with:
+
+```sh
+./scripts/icloud-nosync <output-dir>
+```
+
+This sets Apple's private `com.apple.fileprovider.ignore#P` attribute and verifies `isExcludedFromSync` with `fileproviderctl`. `--unset` resumes syncing.
+
+Removing the exclusion resumes normal bidirectional reconciliation; it does not make local authoritative. Local changes and new files can upload, remote items missing locally can be downloaded again, and deletions made while excluded are not guaranteed to propagate as remote deletions. There is no supported per-directory force-sync command; `brctl` is private and mostly global, and `fileproviderctl check/repair` is not a sync-direction control. Keep the exclusion until the old cloud copy is removed, or move the output outside iCloud.
 
 ## development
 
