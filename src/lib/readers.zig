@@ -29,7 +29,6 @@ pub const file_specs = [_]FileSpec{
     .{ .harness = "codewhale", .root = ".codewhale/sessions", .suffix = ".json", .jsonl = false },
     .{ .harness = "dsh", .root = ".dsh/sessions", .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "dsh", .root = ".dsh/sessions", .suffix = ".jsonl.zstd", .jsonl = true },
-    .{ .harness = "zcode", .root = ".zcode/cli/rollout", .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "autoclaw", .root = ".openclaw-autoclaw/agents", .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "codex", .root = ".codex/sessions", .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "claude", .root = ".claude/projects", .suffix = ".jsonl", .jsonl = true },
@@ -124,6 +123,48 @@ const kilo_messages =
     \\
 ;
 
+const zcode_sessions =
+    \\SELECT id, COALESCE(title,'') AS title, time_created AS time, directory AS cwd,
+    \\  COALESCE((
+    \\    SELECT json_object(
+    \\      'providerID', COALESCE(json_extract(m.data,'$.providerID'), json_extract(m.data,'$.model.providerID')),
+    \\      'modelID', COALESCE(json_extract(m.data,'$.modelID'), json_extract(m.data,'$.model.modelID'))
+    \\    )
+    \\    FROM message m
+    \\    WHERE m.session_id = session.id AND json_extract(m.data,'$.role') = 'assistant'
+    \\    ORDER BY m.time_created, m.sequence
+    \\    LIMIT 1
+    \\  ), '') AS model
+    \\FROM session
+    \\WHERE time_archived IS NULL AND time_deleted IS NULL
+    \\ORDER BY time_created DESC
+    \\
+;
+
+// ZCode stores every prompt and answer as a message row plus typed parts. The
+// database replaced the rollout JSONL files and holds the same sessions, so it
+// is the only zcode source read here.
+const zcode_messages =
+    \\SELECT m.id AS id, m.time_created AS time, json_extract(m.data,'$.role') AS role,
+    \\  COALESCE(json_extract(m.data,'$.providerID'), json_extract(m.data,'$.model.providerID')) AS provider,
+    \\  COALESCE(json_extract(m.data,'$.modelID'), json_extract(m.data,'$.model.modelID')) AS model,
+    \\  (SELECT group_concat(text, char(10)) FROM (
+    \\     SELECT json_extract(p.data,'$.text') AS text
+    \\     FROM part p
+    \\     WHERE p.message_id = m.id AND json_extract(p.data,'$.type') = 'text'
+    \\       AND json_extract(p.data,'$.text') IS NOT NULL
+    \\     ORDER BY p.time_created, p.sequence
+    \\   )) AS content
+    \\FROM message m
+    \\WHERE m.session_id = {s}
+    \\  AND json_extract(m.data,'$.role') IN ('user','assistant')
+    \\  AND EXISTS (SELECT 1 FROM part p WHERE p.message_id = m.id
+    \\       AND json_extract(p.data,'$.type') = 'text'
+    \\       AND COALESCE(json_extract(p.data,'$.text'),'') <> '')
+    \\ORDER BY m.time_created, m.sequence
+    \\
+;
+
 const anythingllm_sessions =
     \\SELECT t.id, COALESCE(t.name,'') AS title, MIN(c.createdAt) AS time,
     \\  COALESCE(w.name,'') AS cwd, '' AS model
@@ -200,6 +241,7 @@ const copilot_messages =
 pub const sql_specs = [_]SqlSpec{
     .{ .harness = "opencode", .db = ".local/share/opencode/opencode.db", .sessions_sql = opencode_sessions, .messages_sql = opencode_messages },
     .{ .harness = "kilo", .db = ".local/share/kilo/kilo.db", .sessions_sql = kilo_sessions, .messages_sql = kilo_messages },
+    .{ .harness = "zcode", .db = ".zcode/cli/db/db.sqlite", .sessions_sql = zcode_sessions, .messages_sql = zcode_messages },
     .{ .harness = "anythingllm", .db = "Library/Application Support/anythingllm-desktop/storage/anythingllm.db", .sessions_sql = anythingllm_sessions, .messages_sql = anythingllm_messages },
     .{ .harness = "goose", .db = ".local/share/goose/sessions/sessions.db", .sessions_sql = goose_sessions, .messages_sql = goose_messages },
     .{ .harness = "crush", .db = "", .sessions_sql = crush_sessions, .messages_sql = crush_messages, .discover_root = "Projects", .discover_suffix = ".crush/crush.db" },
@@ -251,7 +293,7 @@ fn matchesSelect(a: std.mem.Allocator, select: ?Select, id: []const u8, cwd: []c
 }
 
 fn readBounded(a: std.mem.Allocator, io: std.Io, path: []const u8, limit: usize) ![]u8 {
-    return std.Io.Dir.cwd().readFileAlloc(io, path, a, @enumFromInt(@as(u64, limit)));
+    return std.Io.Dir.cwd().readFileAlloc(io, path, a, @fromBackingInt(@intCast(@as(u64, limit))));
 }
 
 fn parseJson(a: std.mem.Allocator, bytes: []const u8) ?std.json.Value {
@@ -466,7 +508,9 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
                 if (std.mem.eql(u8, spec.harness, "cline") and
                     (std.mem.endsWith(u8, entry.name, ".messages.json") or std.mem.endsWith(u8, entry.name, ".compaction.json"))) continue;
                 if (std.mem.endsWith(u8, entry.name, spec.suffix)) {
-                    collectFile(a, io, spec, child, home, out, stats, select) catch { stats.failed += 1; };
+                    collectFile(a, io, spec, child, home, out, stats, select) catch {
+                        stats.failed += 1;
+                    };
                 }
             },
             else => {},

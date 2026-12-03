@@ -20,6 +20,7 @@ test {
     _ = @import("transcript.test.zig");
     _ = @import("cache.test.zig");
     _ = @import("help.test.zig");
+    _ = @import("readers.test.zig");
     _ = title;
     _ = redact;
 }

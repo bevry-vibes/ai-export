@@ -169,9 +169,9 @@ Every message body is passed through two on-device filters by default, leaving t
 
 | Family | Harnesses |
 | --- | --- |
-| SQLite session stores | opencode (v2 + legacy parts), kilo, anythingllm, goose, crush (project-local), copilot (VS Code chat) |
+| SQLite session stores | opencode (v2 + legacy parts), kilo, zcode, anythingllm, goose, crush (project-local), copilot (VS Code chat) |
 | JSON session directories | cline, codewhale |
-| JSONL transcript trees | codex, dsh (zstd-compressed), zcode, pi, qwen, reasonix, claude, autoclaw |
+| JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
 Adding a store is a table row in `src/lib/readers.zig`. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape.
 
