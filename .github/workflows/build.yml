@@ -17,19 +17,16 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            shell: bash
             command: ./scripts/zig build test
           - os: macos-latest
-            shell: bash
             command: ./scripts/zig build test
           - os: windows-latest
-            shell: pwsh
             command: pwsh -NoProfile -File scripts/zig.ps1 build test
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: unit tests (pinned Zig)
-        shell: ${{ matrix.shell }}
+        shell: bash
         run: ${{ matrix.command }}
 
   dist:
