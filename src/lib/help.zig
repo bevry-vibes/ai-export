@@ -100,5 +100,5 @@ pub const usage =
 
 /// Append a usage error after the help text, under an `ERRORS:` heading.
 pub fn withError(a: std.mem.Allocator, message: []const u8) ![]u8 {
-    return std.fmt.allocPrint(a, "{s}\nERRORS:\n{s}\n", .{ usage, message });
+    return std.fmt.allocPrint(a, "{s}\nERROR: {s}\n", .{ usage, message });
 }

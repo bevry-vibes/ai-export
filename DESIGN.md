@@ -158,7 +158,7 @@ Harness stores are never written to directly. `ai-export noise delete --from-har
 
 ## advanced options
 
-An action is required for data operations: `archive`, `session`, or `noise`. A bare `ai-export` exits `2`; `--help` and `--version` still work alone. A usage error prints the help and closes with an `ERRORS:` section.
+An action is required for data operations: `archive`, `session`, or `noise`. A bare `ai-export` exits `2`; `--help` and `--version` still work alone. A usage error prints the help and closes with an `ERROR:` line.
 
 - `--output=<dir>` changes the destination (default: `~/Documents/AI`).
 - `--harness=<id>` limits the run to one harness.

@@ -37,8 +37,8 @@ test "help appends usage errors under ERRORS" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const text = try help.withError(arena.allocator(), "missing action: use `archive`, `session`, or `noise`");
-    try testing.expect(std.mem.endsWith(u8, text, "\nERRORS:\nmissing action: use `archive`, `session`, or `noise`\n"));
-    try testing.expect(indexOf(text, "ERRORS:") > indexOf(text, "EXAMPLES:"));
+    try testing.expect(std.mem.endsWith(u8, text, "\nERROR: missing action: use `archive`, `session`, or `noise`\n"));
+    try testing.expect(indexOf(text, "ERROR:") > indexOf(text, "EXAMPLES:"));
 }
 
 test "help has one global help option and no focused help" {
