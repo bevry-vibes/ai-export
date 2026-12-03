@@ -23,25 +23,6 @@ pub const usage =
     \\    Print the `ai-export` version.
     \\
     \\ACTIONS:
-    \\& archive [...output] [...harness]
-    \\    Archive every discovered harness session to Markdown and JSON files.
-    \\    --archive=...<path>
-    \\        Ingest an external export. Repeat the option for more than one archive.
-    \\    --kagi
-    \\        Fetch Kagi Assistant chats. Requires `KAGI_SESSION`.
-    \\    --kagi-share=<share-id>
-    \\        Fetch one public Kagi share.
-    \\    --import-archives
-    \\        Import every archive under `<output>/archives`.
-    \\    --purge
-    \\        Delete harness directories and reports before writing.
-    \\    --no-title-generation
-    \\        Skip `fm respond` title summaries.
-    \\    --include-noise
-    \\        Keep agent-detect fixture-capture sessions.
-    \\    --dry-run
-    \\        Discover and report. Write nothing.
-    \\
     \\& session [...harness]
     \\    Print one session transcript to STDOUT.
     \\    --session=<session-id>
@@ -55,6 +36,31 @@ pub const usage =
     \\    --unsafe
     \\        Skip secret and identity redaction.
     \\
+    \\& archive [...output] [...harness]
+    \\    Archive every discovered harness session to Markdown and JSON files.
+    \\    --archive=...<path>
+    \\        Ingest an external export. Repeat the option for more than one archive.
+    \\    --kagi
+    \\        Fetch Kagi Assistant chats. Requires `KAGI_SESSION`.
+    \\    --kagi-share=<share-id>
+    \\        Fetch one public Kagi share.
+    \\    --include-temporary
+    \\        Keep Kagi threads marked temporary. They are omitted by default.
+    \\    --import-archives
+    \\        Import every archive under `<output>/archives`. Opt-in.
+    \\    --purge
+    \\        Delete every generated harness directory and report, not only this run's.
+    \\    --overwrite[=changed|yes|no] |  --[no-]overwrite
+    \\        If omitted or `changed`, rewrite only when session data changed.
+    \\        If disabled or `no`, never touch existing files.
+    \\        If enabled or `yes`, regenerate every selected session.
+    \\    --no-title-generation
+    \\        Skip `fm respond` title summaries.
+    \\    --include-noise
+    \\        Keep agent-detect fixture-capture sessions.
+    \\    --dry-run
+    \\        Discover and report. Write nothing.
+    \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
     \\
@@ -63,11 +69,11 @@ pub const usage =
     \\
     \\OUTPUT OPTIONS:
     \\--output=<dir>
-    \\    Write generated files into this directory (default: `~/Documents/AI`).
+    \\    Write generated files into this directory (default: `~/AI`).
     \\
     \\HARNESS OPTIONS:
     \\--harness=<harness>
-    \\    Limit discovery to one harness.
+    \\    Limit discovery, archive import, and Kagi to one harness.
     \\
     \\NOISE SOURCE OPTIONS:
     \\--from-harness
@@ -83,14 +89,14 @@ pub const usage =
     \\Full registry under `exit status registry` inside `DESIGN.md`
     \\
     \\EXAMPLES:
-    \\`ai-export archive`
-    \\    Archive every discovered harness session.
-    \\`ai-export archive --harness=opencode`
-    \\    Archive one harness.
     \\`ai-export session`
     \\    Print the current session transcript.
     \\`ai-export session --cache="$HOME/.local/share/ai-export/cache/<plan-stem>.json"`
     \\    Print the current session with cached titles and prunes.
+    \\`ai-export archive`
+    \\    Archive every discovered harness session.
+    \\`ai-export archive --harness=opencode`
+    \\    Archive one harness.
     \\`ai-export noise list`
     \\    Review noise in both sources.
     \\`ai-export noise delete --from-harness`

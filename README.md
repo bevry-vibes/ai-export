@@ -59,7 +59,7 @@ ai-export archive --harness=opencode
 ai-export archive --output=<dir>
 ```
 
-Each session becomes one Markdown file and one JSON file under `~/Documents/AI`, with attachments copied beside it. Use `--dry-run` to report without writing.
+Each session becomes one Markdown file and one JSON file under `~/AI`, with attachments copied beside it. Use `--dry-run` to report without writing.
 
 ### remove noise sessions
 

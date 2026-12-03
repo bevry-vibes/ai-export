@@ -44,6 +44,14 @@ pub const TitleFilter = struct {
     }
 };
 
+pub const AttachmentLink = struct {
+    /// Index into Session.messages; -1 renders in the final attachments section.
+    message_index: i64,
+    path: []const u8,
+    title: []const u8,
+    extension: []const u8,
+};
+
 pub const Options = struct {
     prompts_only: bool = false,
     /// Fail instead of writing `unknown` when an identity cannot be resolved.
@@ -55,6 +63,8 @@ pub const Options = struct {
     title: ?TitleFilter = null,
     /// Messages excluded before rendering, from a plan's local cache.
     pruned: ?*const cache_mod.Cache = null,
+    /// Copied attachments to link from the Markdown transcript.
+    attachments: []const AttachmentLink = &.{},
 };
 
 fn isPruned(options: Options, session: Session, message: model.Message) bool {
@@ -128,6 +138,46 @@ fn filteredBody(options: Options, content: []const u8) ![]const u8 {
     return if (options.body) |filter| try filter.apply(content) else content;
 }
 
+fn isImage(extension: []const u8) bool {
+    const images = [_][]const u8{ "avif", "bmp", "gif", "heic", "heif", "jpeg", "jpg", "png", "svg", "webp" };
+    for (images) |image| if (std.ascii.eqlIgnoreCase(extension, image)) return true;
+    return false;
+}
+
+fn appendAttachmentLink(a: std.mem.Allocator, out: *std.ArrayList(u8), link: AttachmentLink) !void {
+    try out.appendSlice(a, if (isImage(link.extension)) "![" else "[");
+    const title = if (link.title.len > 0) link.title else "attachment";
+    for (title) |c| {
+        if (c == '[' or c == ']') try out.append(a, '\\');
+        try out.append(a, c);
+    }
+    try out.appendSlice(a, "](<");
+    try out.appendSlice(a, link.path);
+    try out.appendSlice(a, ">)\n");
+}
+
+fn appendMessageAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links: []const AttachmentLink, message_index: i64) !void {
+    var wrote = false;
+    for (links) |link| {
+        if (link.message_index != message_index) continue;
+        try appendAttachmentLink(a, out, link);
+        wrote = true;
+    }
+    if (wrote) try out.append(a, '\n');
+}
+
+fn appendGlobalAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links: []const AttachmentLink) !void {
+    var heading = false;
+    for (links) |link| {
+        if (link.message_index >= 0) continue;
+        if (!heading) {
+            try out.appendSlice(a, "# attachments\n\n");
+            heading = true;
+        }
+        try appendAttachmentLink(a, out, link);
+    }
+}
+
 /// The one transcript template: the `# prompt`, `# response` or `# summary`
 /// heading, then a JSON metadata block with the harness/agent, session and
 /// optional message ids. Entries after the first are separated by `---`.
@@ -141,7 +191,7 @@ pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u
         try out.appendSlice(a, session.link_to);
         try out.appendSlice(a, "\n\n");
     }
-    for (session.messages) |message| {
+    for (session.messages, 0..) |message, message_index| {
         if (isPruned(options, session, message)) continue;
         if (message.kind == .summary) {
             if (options.prompts_only) continue;
@@ -156,6 +206,7 @@ pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u
             try appendHeading(a, &out, "summary", title);
             try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
             try appendBody(a, &out, body);
+            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
         } else if (std.mem.eql(u8, message.role, "user")) {
             const body = try filteredBody(options, message.content);
             const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
@@ -163,6 +214,7 @@ pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u
             try appendHeading(a, &out, "prompt", title);
             try appendMetadata(a, &out, "harness", session.harness, session, message);
             try appendBody(a, &out, body);
+            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
         } else if (std.mem.eql(u8, message.role, "assistant")) {
             if (options.prompts_only) continue;
             const pair = if (message.provider.len > 0 or message.model.len > 0)
@@ -176,8 +228,10 @@ pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u
             try appendHeading(a, &out, "response", title);
             try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
             try appendBody(a, &out, body);
+            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
         }
     }
+    try appendGlobalAttachments(a, &out, options.attachments);
     return out.toOwnedSlice(a);
 }
 
@@ -187,37 +241,146 @@ pub fn sessionStem(a: std.mem.Allocator, session: Session) ![]const u8 {
     return std.fmt.allocPrint(a, "{s} - {s} - {s}", .{ session.stamp, short, title });
 }
 
+fn hashField(h: *std.hash.Wyhash, value: []const u8) void {
+    h.update(value);
+    const separator = [_]u8{0};
+    h.update(&separator);
+}
+
+fn hashInt(h: *std.hash.Wyhash, value: i64) void {
+    var buffer: [32]u8 = undefined;
+    const text = std.fmt.bufPrint(&buffer, "{d}", .{value}) catch return;
+    hashField(h, text);
+}
+
+/// Stable hash of everything that changes a session's exported transcript.
+/// It deliberately excludes the output path and attachment output_path.
+pub fn sessionHash(a: std.mem.Allocator, session: Session) ![]const u8 {
+    var h = std.hash.Wyhash.init(0);
+    hashField(&h, session.id);
+    hashField(&h, session.harness);
+    hashField(&h, session.title);
+    hashField(&h, session.stamp);
+    hashField(&h, session.provider);
+    hashField(&h, session.model);
+    hashField(&h, session.cwd);
+    hashField(&h, session.team);
+    hashField(&h, session.source_path);
+    hashField(&h, if (session.quarantined) "1" else "0");
+    hashField(&h, session.link_to);
+    for (session.messages) |message| {
+        hashField(&h, message.id);
+        hashField(&h, @tagName(message.kind));
+        hashField(&h, message.role);
+        hashField(&h, message.time);
+        hashField(&h, message.provider);
+        hashField(&h, message.model);
+        hashField(&h, message.content);
+    }
+    for (session.attachments) |attachment| {
+        hashField(&h, attachment.title);
+        hashField(&h, attachment.source_path);
+        hashField(&h, attachment.extension);
+        hashField(&h, attachment.message_id);
+        hashInt(&h, attachment.message_index);
+        h.update(attachment.data);
+        const separator = [_]u8{0};
+        h.update(&separator);
+    }
+    return std.fmt.allocPrint(a, "{x:0>16}", .{h.final()});
+}
+
+pub const OverwriteMode = enum { yes, changed, no };
+
+const CopiedAttachment = struct {
+    index: usize,
+    path: []const u8,
+};
+
 pub const Writer = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     output: []const u8,
     agent: ?AgentResolver = null,
     written: usize = 0,
+    skipped: usize = 0,
+    mode: OverwriteMode = .changed,
     attachment_count: usize = 0,
 
-    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, agent: ?AgentResolver) !Writer {
+    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8, agent: ?AgentResolver) !Writer {
         try std.Io.Dir.cwd().createDirPath(io, output);
-        var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent };
-        if (purge) try self.clean();
+        const effective: OverwriteMode = if (purge) .yes else mode;
+        var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent, .mode = effective };
+        try self.clean(purge, effective, only, harnesses);
         return self;
     }
 
-    /// Every run is a full regeneration: wipe previous harness exports so a format
-    /// change never leaves two generations of files side by side.
-    fn clean(self: *Writer) !void {
+    /// Generated reports and stale state logs are rewritten on every run; the
+    /// canonical state files are managed by the progress tracker and main.
+    fn isGeneratedRootFile(name: []const u8) bool {
+        if (std.mem.eql(u8, name, "state.json") or
+            std.mem.eql(u8, name, "state.stdout.log") or
+            std.mem.eql(u8, name, "state.stderr.log")) return false;
+        if (std.mem.startsWith(u8, name, "duplicates") and std.mem.endsWith(u8, name, ".json")) return true;
+        if (std.mem.startsWith(u8, name, "conflicts") and std.mem.endsWith(u8, name, ".json")) return true;
+        if (std.mem.startsWith(u8, name, "state.") and std.mem.endsWith(u8, name, ".log")) return true;
+        return false;
+    }
+
+    fn inScope(name: []const u8, only: []const u8, harnesses: []const []const u8) bool {
+        if (only.len > 0 and std.mem.eql(u8, name, only)) return true;
+        for (harnesses) |harness| if (std.mem.eql(u8, name, harness)) return true;
+        return false;
+    }
+
+    fn cleanDuplicates(self: *Writer, path: []const u8, only: []const u8, harnesses: []const []const u8) void {
+        var dir = std.Io.Dir.cwd().openDir(self.io, path, .{ .iterate = true }) catch return;
+        defer dir.close(self.io);
+        var it = dir.iterate();
+        while (it.next(self.io) catch null) |entry| {
+            if (!inScope(entry.name, only, harnesses)) continue;
+            const child = std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ path, entry.name }) catch continue;
+            switch (entry.kind) {
+                .file => std.Io.Dir.cwd().deleteFile(self.io, child) catch {},
+                .directory => std.Io.Dir.cwd().deleteTree(self.io, child) catch {},
+                else => {},
+            }
+        }
+    }
+
+    /// Every run regenerates the harness directories it writes: wipe them first
+    /// so stale files (including Finder-style numbered copies) cannot survive a
+    /// rename, and clear the generated root files that are about to be rewritten.
+    /// `--purge` extends this to every generated directory and root file, but
+    /// only for the selected harness when `--harness` narrows the run.
+    fn clean(self: *Writer, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8) !void {
         var dir = std.Io.Dir.cwd().openDir(self.io, self.output, .{ .iterate = true }) catch return;
         defer dir.close(self.io);
         var it = dir.iterate();
         while (it.next(self.io) catch null) |entry| {
-            // The archives catalogue is source data, not a generated harness
-            // export — keep it. Everything else is regenerated from scratch.
+            // The archives catalogue and the remote response cache are source
+            // data, not generated harness exports — keep them.
             if (std.mem.eql(u8, entry.name, "archives") or std.mem.eql(u8, entry.name, "cache") or
-                std.mem.eql(u8, entry.name, "state.json") or std.mem.eql(u8, entry.name, "state.stdout.log") or
-                std.mem.eql(u8, entry.name, "state.stderr.log")) continue;
+                std.mem.eql(u8, entry.name, "state.json")) continue;
             const path = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ self.output, entry.name });
             switch (entry.kind) {
-                .file => std.Io.Dir.cwd().deleteFile(self.io, path) catch {},
-                .directory => std.Io.Dir.cwd().deleteTree(self.io, path) catch {},
+                .file => {
+                    const canonical_state = std.mem.eql(u8, entry.name, "state.stdout.log") or std.mem.eql(u8, entry.name, "state.stderr.log");
+                    if (isGeneratedRootFile(entry.name) or (purge and only.len == 0 and !canonical_state)) {
+                        std.Io.Dir.cwd().deleteFile(self.io, path) catch {};
+                    }
+                },
+                .directory => {
+                    if (std.mem.eql(u8, entry.name, "duplicates")) {
+                        if (purge and only.len == 0) {
+                            std.Io.Dir.cwd().deleteTree(self.io, path) catch {};
+                        } else if (purge or mode == .yes) {
+                            self.cleanDuplicates(path, only, harnesses);
+                        }
+                    } else if ((purge and only.len == 0) or ((purge or mode == .yes) and inScope(entry.name, only, harnesses))) {
+                        std.Io.Dir.cwd().deleteTree(self.io, path) catch {};
+                    }
+                },
                 else => {},
             }
         }
@@ -236,18 +399,19 @@ pub const Writer = struct {
         return sessionStem(self.allocator, session);
     }
 
-    fn markdown(self: *Writer, session: Session) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent });
+    fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
+        return transcript(self.allocator, session, .{ .agent = self.agent, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {
         try obj.put(a, key, .{ .string = value });
     }
 
-    fn jsonDocument(self: *Writer, session: Session, attachments: []const []const u8) ![]u8 {
+    fn jsonDocument(self: *Writer, session: Session, attachments: []const CopiedAttachment, content_hash: []const u8) ![]u8 {
         const a = self.allocator;
         var root = std.json.ObjectMap.empty;
-        try put(a, &root, "schema", "ai-export/2");
+        try put(a, &root, "content_hash", content_hash);
+        try put(a, &root, "schema", "ai-export/3");
 
         var info = std.json.ObjectMap.empty;
         try put(a, &info, "id", session.id);
@@ -271,7 +435,12 @@ pub const Writer = struct {
             try put(a, &item, "title", att.title);
             try put(a, &item, "source_path", att.source_path);
             try put(a, &item, "extension", att.extension);
-            if (i < attachments.len) try put(a, &item, "output_path", attachments[i]);
+            for (attachments) |copied| {
+                if (copied.index == i) {
+                    try put(a, &item, "output_path", try std.fmt.allocPrint(a, "attachments/{s}", .{std.fs.path.basename(copied.path)}));
+                    break;
+                }
+            }
             try att_array.append(.{ .object = item });
         }
         try root.put(a, "attachments", .{ .array = att_array });
@@ -294,12 +463,14 @@ pub const Writer = struct {
         return std.json.Stringify.valueAlloc(a, doc, .{ .whitespace = .indent_2 });
     }
 
-    fn copyAttachments(self: *Writer, session: Session, root: []const u8) ![][]const u8 {
+    fn copyAttachments(self: *Writer, session: Session, root: []const u8) ![]CopiedAttachment {
         const a = self.allocator;
         const short = try model.shortId(a, session.id);
-        var outputs: std.ArrayList([]const u8) = .empty;
+        var outputs: std.ArrayList(CopiedAttachment) = .empty;
+        var seen_sources = std.StringHashMap(void).init(a);
+        var seen_names = std.StringHashMap(void).init(a);
         var attachments_dir: ?[]const u8 = null;
-        for (session.attachments) |att| {
+        for (session.attachments, 0..) |att, index| {
             const source = att.source_path;
             if (source.len == 0) continue;
             var resolved = source;
@@ -311,8 +482,15 @@ pub const Writer = struct {
             if (!remote) {
                 if (std.Io.Dir.cwd().statFile(self.io, resolved, .{})) |_| {} else |_| continue;
             }
+            if (seen_sources.contains(resolved)) continue;
+            try seen_sources.put(resolved, {});
             const att_title = try model.humanTitle(a, std.fs.path.stem(att.title));
-            const name = try std.fmt.allocPrint(a, "{s} - {s} - {s}.{s}", .{ session.stamp, short, att_title, att.extension });
+            var name = try std.fmt.allocPrint(a, "{s} - {s} - {s}.{s}", .{ session.stamp, short, att_title, att.extension });
+            if (seen_names.contains(name)) {
+                const digest = @as(u64, @truncate(std.hash.Wyhash.hash(0, resolved)));
+                name = try std.fmt.allocPrint(a, "{s} - {s} - {s} - {x:0>8}.{s}", .{ session.stamp, short, att_title, digest, att.extension });
+            }
+            try seen_names.put(name, {});
             if (attachments_dir == null) {
                 const dir = try std.fs.path.join(a, &.{ root, "attachments" });
                 try std.Io.Dir.cwd().createDirPath(self.io, dir);
@@ -324,10 +502,43 @@ pub const Writer = struct {
             } else {
                 std.Io.Dir.cwd().copyFile(resolved, std.Io.Dir.cwd(), dest, self.io, .{}) catch continue;
             }
-            try outputs.append(a, dest);
+            try outputs.append(a, .{ .index = index, .path = dest });
             self.attachment_count += 1;
         }
         return outputs.toOwnedSlice(a);
+    }
+
+    fn exists(self: *Writer, path: []const u8) bool {
+        _ = std.Io.Dir.cwd().statFile(self.io, path, .{}) catch return false;
+        return true;
+    }
+
+    /// Find an existing transcript for the same harness short id even when its
+    /// title changed, so incremental runs repair rather than duplicate it.
+    fn findStem(self: *Writer, root: []const u8, short: []const u8) !?[]const u8 {
+        var dir = std.Io.Dir.cwd().openDir(self.io, root, .{ .iterate = true }) catch return null;
+        defer dir.close(self.io);
+        const needle = try std.fmt.allocPrint(self.allocator, " - {s} - ", .{short});
+        var it = dir.iterate();
+        while (it.next(self.io) catch null) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
+            if (std.mem.indexOf(u8, entry.name, needle) == null) continue;
+            return try self.allocator.dupe(u8, entry.name[0 .. entry.name.len - 3]);
+        }
+        return null;
+    }
+
+    /// Read the hash stored at the front of an existing JSON transcript.
+    /// Older schema-2 files have none and are regenerated once.
+    fn existingHash(self: *Writer, path: []const u8) ?[]const u8 {
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), @fromBackingInt(@intCast(@as(u64, 256 << 20)))) catch return null;
+        const marker = "\"content_hash\": \"";
+        const start = std.mem.indexOf(u8, bytes, marker) orelse return null;
+        const value_start = start + marker.len;
+        const end = std.mem.indexOfScalar(u8, bytes[value_start..], '"') orelse return null;
+        return self.allocator.dupe(u8, bytes[value_start .. value_start + end]) catch null;
     }
 
     pub fn writeSession(self: *Writer, session: Session) !void {
@@ -335,12 +546,45 @@ pub const Writer = struct {
         const root = try self.harnessDir(session.harness, session.quarantined);
         const json_dir = try std.fs.path.join(a, &.{ root, "json" });
         try std.Io.Dir.cwd().createDirPath(self.io, json_dir);
-        const stem = try self.base(session);
-        const outputs = try self.copyAttachments(session, root);
-        const md = try self.markdown(session);
-        const doc = try self.jsonDocument(session, outputs);
+        const content_hash = try sessionHash(a, session);
+        const short = try model.shortId(a, session.id);
+        var stem = try self.base(session);
+        if (self.mode != .yes) {
+            const base_md = try std.fmt.allocPrint(a, "{s}/{s}.md", .{ root, stem });
+            if (!self.exists(base_md)) {
+                if (try self.findStem(root, short)) |existing| stem = existing;
+            }
+        }
         const md_path = try std.fmt.allocPrint(a, "{s}/{s}.md", .{ root, stem });
         const json_path = try std.fmt.allocPrint(a, "{s}/{s}.json", .{ json_dir, stem });
+        const md_exists = self.exists(md_path);
+        const json_exists = self.exists(json_path);
+        if (self.mode == .no) {
+            if (md_exists or json_exists) {
+                self.skipped += 1;
+                return;
+            }
+        } else if (self.mode == .changed and md_exists and json_exists) {
+            if (self.existingHash(json_path)) |previous| {
+                if (std.mem.eql(u8, previous, content_hash)) {
+                    self.skipped += 1;
+                    return;
+                }
+            }
+        }
+        const outputs = try self.copyAttachments(session, root);
+        var links: std.ArrayList(AttachmentLink) = .empty;
+        for (outputs) |copied| {
+            const att = session.attachments[copied.index];
+            try links.append(a, .{
+                .message_index = att.message_index,
+                .path = try std.fmt.allocPrint(a, "attachments/{s}", .{std.fs.path.basename(copied.path)}),
+                .title = att.title,
+                .extension = att.extension,
+            });
+        }
+        const md = try self.markdown(session, links.items);
+        const doc = try self.jsonDocument(session, outputs, content_hash);
         try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = md_path, .data = md });
         try std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = json_path, .data = doc });
         self.written += 1;

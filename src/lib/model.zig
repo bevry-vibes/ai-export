@@ -92,6 +92,10 @@ pub const Attachment = struct {
     source_path: []const u8 = "",
     extension: []const u8 = "bin",
     data: []const u8 = "",
+    /// Message id/index when the store associates the attachment with a
+    /// message; an empty id and -1 index mean it is session-level.
+    message_id: []const u8 = "",
+    message_index: i64 = -1,
 };
 
 pub const Session = struct {

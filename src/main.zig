@@ -378,7 +378,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, current: []const
         from_harness = true;
         from_export = true;
     }
-    if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "Documents/AI" });
+    if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "AI" });
 
     var candidates = try collectNoise(a, io, home, only);
     // The session running this command matched only because its prompt quotes
@@ -534,6 +534,8 @@ fn mainInner(init: std.process.Init) !u8 {
     var title_generation = true;
     var title_budget: usize = 100;
     var include_noise = false;
+    var include_temporary = false;
+    var overwrite: render.OverwriteMode = .changed;
     var purge = false;
     var archive_paths: std.ArrayList([]const u8) = .empty;
     var share_ids: std.ArrayList([]const u8) = .empty;
@@ -603,6 +605,24 @@ fn mainInner(init: std.process.Init) !u8 {
             title_budget = std.fmt.parseInt(usize, arg["--title-budget=".len..], 10) catch 100;
         } else if (std.mem.eql(u8, arg, "--purge")) {
             purge = true;
+        } else if (std.mem.eql(u8, arg, "--overwrite")) {
+            overwrite = .yes;
+        } else if (std.mem.eql(u8, arg, "--no-overwrite")) {
+            overwrite = .no;
+        } else if (std.mem.startsWith(u8, arg, "--overwrite=")) {
+            const value = arg["--overwrite=".len..];
+            if (std.mem.eql(u8, value, "yes")) {
+                overwrite = .yes;
+            } else if (std.mem.eql(u8, value, "changed")) {
+                overwrite = .changed;
+            } else if (std.mem.eql(u8, value, "no")) {
+                overwrite = .no;
+            } else {
+                writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "invalid --overwrite value: {s}", .{value})));
+                return 2;
+            }
+        } else if (std.mem.eql(u8, arg, "--include-temporary")) {
+            include_temporary = true;
         } else if (std.mem.eql(u8, arg, "--include-noise")) {
             include_noise = true;
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
@@ -623,7 +643,7 @@ fn mainInner(init: std.process.Init) !u8 {
         writeErr(io, "HOME is not set\n");
         return 1;
     };
-    if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "Documents/AI" });
+    if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "AI" });
     try std.Io.Dir.cwd().createDirPath(io, output);
     log_output = output;
     for ([_][]const u8{ "state.stdout.log", "state.stderr.log" }) |name| {
@@ -658,7 +678,7 @@ fn mainInner(init: std.process.Init) !u8 {
     const cache_root = try std.fs.path.join(a, &.{ output, "cache" });
     try std.Io.Dir.cwd().createDirPath(io, cache_root);
     if (want_kagi or (import_archives and env.get("KAGI_SESSION") != null)) {
-        kagi.collectKagi(a, io, env, &sessions, &stats, &progress, cache_root) catch |err| {
+        kagi.collectKagi(a, io, env, &sessions, &stats, &progress, cache_root, include_temporary) catch |err| {
             writeErr(io, "kagi fetch failed: ");
             writeErr(io, @errorName(err));
             writeErr(io, "\n");
@@ -711,6 +731,15 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, @errorName(err));
             writeErr(io, "\n");
         };
+    }
+    // --harness narrows every source, including archives and Kagi shares, not
+    // only the file and SQL stores discovered above.
+    if (only.len > 0) {
+        var i: usize = sessions.items.len;
+        while (i > 0) {
+            i -= 1;
+            if (!std.mem.eql(u8, sessions.items[i].harness, only)) _ = sessions.orderedRemove(i);
+        }
     }
     report = try dedupe.process(a, &sessions);
     progress.phase = "consolidated";
@@ -798,7 +827,13 @@ fn mainInner(init: std.process.Init) !u8 {
             else => return err,
         };
     }
-    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, identities.agentResolver());
+    var harness_list: std.ArrayList([]const u8) = .empty;
+    var harness_seen = std.StringHashMap(void).init(a);
+    for (sessions.items) |session| {
+        const gop = try harness_seen.getOrPut(session.harness);
+        if (!gop.found_existing) try harness_list.append(a, session.harness);
+    }
+    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, overwrite, only, harness_list.items, identities.agentResolver());
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;
@@ -818,8 +853,8 @@ fn mainInner(init: std.process.Init) !u8 {
 
     const summary = try std.fmt.allocPrint(
         a,
-        "scanned: {d} sessions · noise filtered: {d} · titled: {d} · quarantined: {d} · linked: {d} · exported: {d} · skipped: {d} · failed: {d} · attachments: {d} · collapsed: {d} · merged: {d} · cross-harness duplicates: {d} · conflicts: {d} · unresolved identities: {d}\noutput: {s}\n",
-        .{ stats.scanned, noise_filtered, titled, quarantined, linked, if (writer) |w| w.written else 0, stats.skipped, stats.failed, if (writer) |w| w.attachment_count else 0, report.collapsed, report.merged, report.duplicates.len, report.conflicts.len, identities.unresolved, output },
+        "scanned: {d} sessions · noise filtered: {d} · temporary filtered: {d} · titled: {d} · quarantined: {d} · linked: {d} · exported: {d} · unchanged: {d} · skipped: {d} · failed: {d} · attachments: {d} · collapsed: {d} · merged: {d} · cross-harness duplicates: {d} · conflicts: {d} · unresolved identities: {d}\noutput: {s}\n",
+        .{ stats.scanned, noise_filtered, stats.temporary, titled, quarantined, linked, if (writer) |w| w.written else 0, if (writer) |w| w.skipped else 0, stats.skipped, stats.failed, if (writer) |w| w.attachment_count else 0, report.collapsed, report.merged, report.duplicates.len, report.conflicts.len, identities.unresolved, output },
     );
     writeOut(io, summary);
     return 0;

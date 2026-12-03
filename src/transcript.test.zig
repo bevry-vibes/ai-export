@@ -222,6 +222,26 @@ test "original link precedes the first prompt" {
     try testing.expect(std.mem.startsWith(u8, text, "> Original: https://example.test/chat\n\n# prompt\n\n``` json\n"));
 }
 
+test "transcript links message and global attachments" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var stub = Stub{ .id = "opencode-opencodego-deepseekv41flash" };
+    const messages = [_]model.Message{
+        .{ .id = "msg_1", .role = "user", .content = "hello" },
+        .{ .id = "msg_2", .role = "assistant", .content = "hi" },
+    };
+    const links = [_]render.AttachmentLink{
+        .{ .message_index = 0, .path = "attachments/photo.jpg", .title = "photo", .extension = "jpg" },
+        .{ .message_index = 1, .path = "attachments/report.pdf", .title = "report", .extension = "pdf" },
+        .{ .message_index = -1, .path = "attachments/global.png", .title = "global", .extension = "png" },
+    };
+    const text = try render.transcript(a, testSession(&messages), .{ .agent = stubAgent(&stub), .attachments = &links });
+    try testing.expect(std.mem.indexOf(u8, text, "hello\n\n![photo](<attachments/photo.jpg>)\n\n---") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "hi\n\n[report](<attachments/report.pdf>)\n\n# attachments") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "# attachments\n\n![global](<attachments/global.png>)\n") != null);
+}
+
 test "transcript writes unknown identities in lenient mode and fails in strict mode" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -248,4 +268,125 @@ test "transcript appends generated titles to headings" {
     const text = try render.transcript(a, testSession(&messages), .{ .agent = stubAgent(&stub), .title = stubTitleFilter() });
     try testing.expect(std.mem.startsWith(u8, text, "# prompt: A short title\n\n``` json\n"));
     try testing.expect(std.mem.indexOf(u8, text, "---\n\n# response: A short title\n\n``` json\n") != null);
+}
+test "writer skips unchanged sessions unless overwrite is yes" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const output = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const harnesses = [_][]const u8{"opencode"};
+    const messages = [_]model.Message{
+        .{ .id = "msg_1", .role = "user", .content = "hello" },
+        .{ .id = "msg_2", .role = "assistant", .content = "hi" },
+    };
+    const session = testSession(&messages);
+
+    var first = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    try first.writeSession(session);
+    try testing.expectEqual(@as(usize, 1), first.written);
+    try testing.expectEqual(@as(usize, 0), first.skipped);
+
+    var second = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    try second.writeSession(session);
+    try testing.expectEqual(@as(usize, 0), second.written);
+    try testing.expectEqual(@as(usize, 1), second.skipped);
+
+    var third = try render.Writer.init(a, io, output, false, .no, "", &harnesses, null);
+    try third.writeSession(session);
+    try testing.expectEqual(@as(usize, 0), third.written);
+    try testing.expectEqual(@as(usize, 1), third.skipped);
+
+    const changed_messages = [_]model.Message{
+        .{ .id = "msg_1", .role = "user", .content = "hello again" },
+        .{ .id = "msg_2", .role = "assistant", .content = "hi again" },
+    };
+    const changed = testSession(&changed_messages);
+    var fourth = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    try fourth.writeSession(changed);
+    try testing.expectEqual(@as(usize, 1), fourth.written);
+    try testing.expectEqual(@as(usize, 0), fourth.skipped);
+}
+
+test "writer clears only the harnesses in scope with overwrite" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const output = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+
+    for ([_][]const u8{
+        "opencode/stale.md",
+        "chatgpt/keep.md",
+        "duplicates/opencode/stale.md",
+        "duplicates/chatgpt/keep.md",
+        "archives/source.json",
+        "cache/response.bin",
+        "duplicates 6.json",
+        "conflicts 7.json",
+        "state.stdout 2.log",
+        "state.stdout.log",
+        "state.json",
+    }) |path| {
+        if (std.fs.path.dirname(path)) |parent| try tmp.dir.createDirPath(io, parent);
+        try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "x" });
+    }
+
+    const harnesses = [_][]const u8{"opencode"};
+    var writer = try render.Writer.init(a, io, output, false, .yes, "", &harnesses, null);
+    _ = &writer;
+
+    try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
+    try testing.expect(!try existsAt(io, output, "duplicates/opencode/stale.md"));
+    try testing.expect(try existsAt(io, output, "chatgpt/keep.md"));
+    try testing.expect(try existsAt(io, output, "duplicates/chatgpt/keep.md"));
+    try testing.expect(try existsAt(io, output, "archives/source.json"));
+    try testing.expect(try existsAt(io, output, "cache/response.bin"));
+    try testing.expect(!try existsAt(io, output, "duplicates 6.json"));
+    try testing.expect(!try existsAt(io, output, "conflicts 7.json"));
+    try testing.expect(!try existsAt(io, output, "state.stdout 2.log"));
+    try testing.expect(try existsAt(io, output, "state.stdout.log"));
+    try testing.expect(try existsAt(io, output, "state.json"));
+}
+
+test "purge with a harness keeps other harnesses" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const output = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+
+    for ([_][]const u8{
+        "opencode/stale.md",
+        "chatgpt/keep.md",
+        "duplicates/opencode/stale.md",
+        "duplicates/chatgpt/keep.md",
+        "archives/source.json",
+    }) |path| {
+        if (std.fs.path.dirname(path)) |parent| try tmp.dir.createDirPath(io, parent);
+        try tmp.dir.writeFile(io, .{ .sub_path = path, .data = "x" });
+    }
+
+    const harnesses = [_][]const u8{"opencode"};
+    var writer = try render.Writer.init(a, io, output, true, .changed, "opencode", &harnesses, null);
+    _ = &writer;
+
+    try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
+    try testing.expect(!try existsAt(io, output, "duplicates/opencode/stale.md"));
+    try testing.expect(try existsAt(io, output, "chatgpt/keep.md"));
+    try testing.expect(try existsAt(io, output, "duplicates/chatgpt/keep.md"));
+    try testing.expect(try existsAt(io, output, "archives/source.json"));
+}
+
+fn existsAt(io: std.Io, root: []const u8, rel: []const u8) !bool {
+    const path = try std.fs.path.join(std.testing.allocator, &.{ root, rel });
+    defer std.testing.allocator.free(path);
+    _ = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
+    return true;
 }
