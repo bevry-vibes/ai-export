@@ -210,6 +210,19 @@ Remove-Item Env:KAGI_SESSION
 
 `--print` refuses to write the token to a terminal; use command substitution. On Windows, run `scripts\kagi-session.cmd` or `python scripts\kagi-session.py`. On macOS, Chrome and Vivaldi may prompt for keychain access the first time; allow it or set `KAGI_SESSION` manually.
 
+### Desert Ant on Windows
+
+The released Desert Ant CLI runs on macOS and Linux. The Windows x64 build in Desert-Ant-Labs/desert-ant-cli#10 runs Redact; that pull request is not merged or released yet.
+
+- Install the `windows-x86_64` zip from that pull request's CI run. The zip holds `desertant.exe` and the DLLs Windows does not ship.
+- Put the folder on PATH or set `DESERTANT` to `desertant.exe`.
+- The CLI needs the Microsoft Visual C++ Redistributable.
+- Redact uses the 24.5MB int8 LiteRT model and caches it under `%TEMP%\desert-ant-models`.
+- `gitleaks` still handles technical secrets. `ai-export session` runs both filters without `--unsafe`.
+- Title is not in the Windows CLI. `ai-export` uses the LiteRT Title model through `litert-lm` as documented above.
+
+The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The pull request builds the Windows zip, but its verify job still fails the Windows smoke gate without ffmpeg. Redact itself works without ffmpeg.
+
 ### iCloud output folders
 
 The default `~/AI` is outside iCloud. If `--output` points inside iCloud Drive, iCloud can restore deleted generations after a purge. On macOS, exclude that folder from iCloud sync with:

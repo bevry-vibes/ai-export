@@ -34,7 +34,7 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
-**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`; when Desert Ant Title is absent, `session` prints one warning and emits untitled headings instead of failing. Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
+**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`; when Desert Ant Title is absent, `session` prints one warning and emits untitled headings instead of failing. On Windows, the Desert Ant Windows CLI provides Redact; see [DESIGN.md](./DESIGN.md#desert-ant-on-windows). Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
 
 **Platform support.** macOS, Linux, and Windows are exercised in CI. Windows x86_64 runtime paths were validated on Windows 10; Windows ARM64 remains build-only.
 
