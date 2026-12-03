@@ -15,6 +15,7 @@ const noise = @import("lib/noise.zig");
 const prune = @import("lib/prune.zig");
 const title = @import("lib/title.zig");
 const redact = @import("lib/redact.zig");
+const kagi = @import("lib/kagi.zig");
 
 test {
     _ = @import("transcript.test.zig");
@@ -23,6 +24,7 @@ test {
     _ = @import("readers.test.zig");
     _ = title;
     _ = redact;
+    _ = kagi;
 }
 
 fn parse(a: std.mem.Allocator, bytes: []const u8) !std.json.Value {
@@ -180,6 +182,29 @@ test "cross-harness duplicates ignore escaping differences" {
     const result = try dedupe.process(a, &sessions);
     try testing.expectEqual(@as(usize, 1), result.duplicates.len);
     try testing.expectEqualStrings("exact", result.duplicates[0].kind);
+}
+
+test "dedupe keeps one session when a harness reuses an id for divergent transcripts" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const m1 = [_]model.Message{
+        .{ .role = "user", .content = "parent prompt" },
+        .{ .role = "assistant", .content = "parent answer" },
+        .{ .role = "assistant", .content = "parent follow-up" },
+    };
+    const m2 = [_]model.Message{
+        .{ .role = "user", .content = "subagent prompt" },
+        .{ .role = "assistant", .content = "subagent answer" },
+        .{ .role = "assistant", .content = "subagent follow-up" },
+    };
+    var sessions: std.ArrayList(model.Session) = .empty;
+    try sessions.append(a, .{ .id = "same", .harness = "qwen", .title = "Parent", .stamp = "2026-01-01 00-00", .source_path = "chats/same.jsonl", .messages = &m1 });
+    try sessions.append(a, .{ .id = "same", .harness = "qwen", .title = "Subagent with a longer title", .stamp = "2026-01-01 00-00", .source_path = "subagents/same/agent.jsonl", .messages = &m2 });
+    const result = try dedupe.process(a, &sessions);
+    try testing.expectEqual(@as(usize, 1), sessions.items.len);
+    try testing.expectEqual(@as(usize, 1), result.conflicts.len);
+    try testing.expectEqualStrings("same", result.conflicts[0].id);
 }
 
 test "collectMessages reads role and content pairs" {

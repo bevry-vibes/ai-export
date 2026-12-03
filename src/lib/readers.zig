@@ -254,6 +254,7 @@ pub const Stats = struct {
     skipped: usize = 0,
     failed: usize = 0,
     attachments: usize = 0,
+    temporary: usize = 0,
 };
 
 /// Narrow a collection to one session (for `ai-export session`). An empty id
@@ -500,7 +501,14 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
     while (it.next(io) catch null) |entry| {
         const child = std.fmt.allocPrint(a, "{s}/{s}", .{ path, entry.name }) catch continue;
         switch (entry.kind) {
-            .directory => walkDir(a, io, child, spec, home, out, stats, select),
+            .directory => {
+                // Qwen stores each delegated agent under
+                // `subagents/<parent-session-id>/`; importing it would create a
+                // second file with the parent's session id. The `chats/` file
+                // is the authoritative transcript.
+                if (std.mem.eql(u8, spec.harness, "qwen") and std.mem.eql(u8, entry.name, "subagents")) continue;
+                walkDir(a, io, child, spec, home, out, stats, select);
+            },
             .file => {
                 // Cline's `*.messages.json` is the message body of the
                 // companion session `*.json`; importing both duplicates it and

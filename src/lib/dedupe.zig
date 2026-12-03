@@ -207,6 +207,37 @@ fn better(a: Session, b: Session) bool {
     return a.title.len >= b.title.len;
 }
 
+/// Same harness and session id must always produce one session. Divergent
+/// copies cannot be independent model comparisons because they claim the same
+/// identity: keep the best copy, record a conflict, and remove the rest.
+fn collapseSameId(a: std.mem.Allocator, sessions: *std.ArrayList(Session), indices: []const usize, conflicts: *std.ArrayList(Conflict), remove: *std.ArrayList(usize), collapsed: *usize, merged: *usize) !void {
+    if (indices.len < 2) return;
+    var best = indices[0];
+    for (indices[1..]) |idx| {
+        if (better(sessions.items[idx], sessions.items[best])) best = idx;
+    }
+    for (indices) |idx| {
+        if (idx == best) continue;
+        const a_s = sessions.items[best];
+        const b_s = sessions.items[idx];
+        if (seqHash(a, a_s) == seqHash(a, b_s)) {
+            collapsed.* += 1;
+        } else if (contains(a, a_s.messages, b_s.messages) or contains(a, b_s.messages, a_s.messages)) {
+            merged.* += 1;
+        } else {
+            merged.* += 1;
+            try conflicts.append(a, .{
+                .harness = a_s.harness,
+                .id = a_s.id,
+                .title = a_s.title,
+                .other_title = b_s.title,
+                .message_counts = try std.fmt.allocPrint(a, "{d} vs {d}", .{ a_s.messages.len, b_s.messages.len }),
+            });
+        }
+        try remove.append(a, idx);
+    }
+}
+
 fn mergeGroup(a: std.mem.Allocator, sessions: *std.ArrayList(Session), indices: []const usize, conflicts: *std.ArrayList(Conflict), remove: *std.ArrayList(usize), collapsed: *usize, merged: *usize) !void {
     if (indices.len < 2) return;
     var best = indices[0];
@@ -268,7 +299,7 @@ pub fn process(a: std.mem.Allocator, sessions: *std.ArrayList(Session)) !Result 
         try gop.value_ptr.append(a, i);
     }
     var it = groups.iterator();
-    while (it.next()) |entry| try mergeGroup(a, sessions, entry.value_ptr.items, &conflicts, &remove, &collapsed, &merged);
+    while (it.next()) |entry| try collapseSameId(a, sessions, entry.value_ptr.items, &conflicts, &remove, &collapsed, &merged);
     removeIndices(a, sessions, &remove);
 
     // Pass 2: repeated tasks often get a fresh session id but keep the same
