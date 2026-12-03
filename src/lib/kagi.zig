@@ -29,8 +29,7 @@ const Fetch = struct {
     cache_root: []const u8,
     curl: []const u8,
 
-    /// curl with a hard timeout: a stalled Kagi request must never hang the
-    /// whole export. The cookie goes in an argv header on this local machine.
+    /// curl with a hard timeout: a stalled Kagi request must never hang the whole export. The cookie goes in an argv header on this local machine.
     fn get(self: *Fetch, path: []const u8) ![]u8 {
         const url = if (std.mem.startsWith(u8, path, "http://") or std.mem.startsWith(u8, path, "https://"))
             path
@@ -39,9 +38,7 @@ const Fetch = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(self.a, &.{ self.curl, "--silent", "--show-error", "--fail", "--max-time", "20", "--compressed", "-A", "ai-export/1.0", "-H", "Accept: application/json" });
         if (self.cookie) |token| {
-            // Kagi renamed the browser cookie to `assistant_session`; older
-            // deployments still read `kagi_session`. Send the one token under
-            // both names so either API generation authenticates.
+            // Kagi renamed the browser cookie to `assistant_session`; older deployments still read `kagi_session`. Send the one token under both names so either API generation authenticates.
             try argv.append(self.a, "-H");
             try argv.append(self.a, try std.fmt.allocPrint(self.a, "Cookie: assistant_session={s}; kagi_session={s}", .{ token, token }));
         }
@@ -65,15 +62,13 @@ const Fetch = struct {
         return out.toOwnedSlice(self.a);
     }
 
-    /// Cached remote read. Callers choose the key so branch changes (new
-    /// prompts, revived threads) naturally miss the cache and refetch.
+    /// Cached remote read. Callers choose the key so branch changes (new prompts, revived threads) naturally miss the cache and refetch.
     fn getCached(self: *Fetch, url: []const u8, key: []const u8, fallback_prefix: []const u8) ![]u8 {
         const dir = try std.fs.path.join(self.a, &.{ self.cache_root, "kagi" });
         const path = try std.fs.path.join(self.a, &.{ dir, key });
         if (std.Io.Dir.cwd().readFileAlloc(self.io, path, self.a, @fromBackingInt(@intCast(@as(u64, 128 << 20))))) |bytes| return bytes else |_| {}
         const bytes = self.get(url) catch {
-            // Request failed: reuse the newest raw response cached for this
-            // endpoint/branch even if its revision key has changed.
+            // Request failed: reuse the newest raw response cached for this endpoint/branch even if its revision key has changed.
             var fallback_dir = std.Io.Dir.cwd().openDir(self.io, dir, .{ .iterate = true }) catch return error.KagiRequestFailed;
             defer fallback_dir.close(self.io);
             var it = fallback_dir.iterate();
@@ -113,9 +108,8 @@ fn nestedItems(value: std.json.Value, outer: []const u8, inner: []const u8) []co
     return &.{};
 }
 
-/// The page cursor must be part of the cache key. Keying only by branch,
-/// revision and total count made every page read the first page's cache entry,
-/// which duplicated the first page up to the 20-page cap.
+/// The page cursor must be part of the cache key.
+/// Keying only by branch, revision and total count made every page read the first page's cache entry, which duplicated the first page up to the 20-page cap.
 fn pageCacheKey(a: std.mem.Allocator, branch_id: []const u8, page: usize, cursor: []const u8, revision: []const u8, count: u64) ![]u8 {
     const cursor_hash = @as(u64, @truncate(std.hash.Wyhash.hash(0, cursor)));
     return std.fmt.allocPrint(a, "messages-{s}-{d}-{x}-{s}-{d}.json", .{
@@ -127,16 +121,14 @@ fn pageCacheKey(a: std.mem.Allocator, branch_id: []const u8, page: usize, cursor
     });
 }
 
-/// Kagi marks temporary threads with a non-empty `temporary_duration`
-/// (`24h`, `7d`, or `30d`). Permanent threads omit it or use null.
+/// Kagi marks temporary threads with a non-empty `temporary_duration` (`24h`, `7d`, or `30d`). Permanent threads omit it or use null.
 fn isTemporary(conv: std.json.Value) bool {
     if (conv != .object) return false;
     const duration = model.jstr(conv.object, "temporary_duration") orelse return false;
     return duration.len > 0;
 }
 
-/// A present `has_more: false` must stop paging; checking for the key alone
-/// keeps replaying the first page. Only a literal true continues.
+/// A present `has_more: false` must stop paging; checking for the key alone keeps replaying the first page. Only a literal true continues.
 fn hasMore(value: std.json.Value) bool {
     if (value != .object) return false;
     const box = value.object.get("messages") orelse value;
@@ -186,8 +178,7 @@ fn addMessages(a: std.mem.Allocator, fetch: ?*Fetch, items: []const std.json.Val
     }
 }
 
-/// Kagi returns branch pages newest-first. Sort the finished transcript by
-/// the API's microsecond timestamps, using original order to break ties.
+/// Kagi returns branch pages newest-first. Sort the finished transcript by the API's microsecond timestamps, using original order to break ties.
 fn sortMessages(a: std.mem.Allocator, messages: *std.ArrayList(model.Message)) !void {
     if (messages.items.len < 2) return;
     const Ctx = struct {
@@ -336,8 +327,7 @@ pub fn collectKagi(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 
     var fetch = Fetch{ .io = io, .a = a, .cookie = token, .cache_root = cache_root, .curl = curl };
 
-    // Enumerate the full conversation list with the web app's after_id cursor.
-    // /init only carries the first 50 rows; /api/conversations pages by 100.
+    // Enumerate the full conversation list with the web app's after_id cursor. /init only carries the first 50 rows; /api/conversations pages by 100.
     var after_id: []const u8 = "";
     var seen = std.StringHashMap(void).init(a);
     var page: usize = 0;

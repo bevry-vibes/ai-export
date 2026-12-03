@@ -274,10 +274,8 @@ def query_firefox_cookies(db: Path):
         finally:
             con.close()
     except sqlite3.OperationalError as error:
-        # Firefox keeps an exclusive lock while running (and its newest cookie
-        # can still be in the WAL), so a read-only open can fail with
-        # "database is locked". Copy the store into a private temporary
-        # directory and query only the Kagi rows there.
+        # Firefox keeps an exclusive lock while running (and its newest cookie can still be in the WAL), so a read-only open can fail with "database is locked".
+        # Copy the store into a private temporary directory and query only the Kagi rows there.
         if "locked" not in str(error).lower():
             return []
     except (sqlite3.Error, OSError):
@@ -327,8 +325,7 @@ def read_binarycookies(data: bytes):
         offset += size
         if len(page) < 8:
             continue
-        # Safari 2026 writes the page header and cookie fields little-endian,
-        # while the file header's page count and sizes remain big-endian.
+        # Safari 2026 writes the page header and cookie fields little-endian, while the file header's page count and sizes remain big-endian.
         count = struct.unpack("<I", page[4:8])[0]
         if count > 10000 or 8 + 4 * count > len(page):
             continue

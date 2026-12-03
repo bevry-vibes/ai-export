@@ -26,8 +26,7 @@ pub const FileSpec = struct {
 
 /// Session stores whose layout follows agent-detect's discovery paths.
 /// New harnesses are one row here plus (at most) a message-shape case in normalize.zig.
-/// Windows rows are the paths agent-detect already documents; Linux rows use the
-/// platform data/config roots so XDG overrides work.
+/// Windows rows are the paths agent-detect already documents; Linux rows use the platform data/config roots so XDG overrides work.
 pub const file_specs = [_]FileSpec{
     .{ .harness = "cline", .paths = &.{.{ .location = .home, .relative = ".cline/data/sessions" }}, .suffix = ".json", .jsonl = false },
     .{ .harness = "codewhale", .paths = &.{.{ .location = .home, .relative = ".codewhale/sessions" }}, .suffix = ".json", .jsonl = false },
@@ -57,9 +56,8 @@ const opencode_sessions =
     \\
 ;
 
-// OpenCode v2 keeps prompts/answers in session_message.data; the legacy 13
-// sessions keep them in part.data. Select display text only — never dump the
-// whole `data` blob, which can carry tool input with credentials.
+// OpenCode v2 keeps prompts/answers in session_message.data; the legacy 13 sessions keep them in part.data.
+// Select display text only — never dump the whole `data` blob, which can carry tool input with credentials.
 const opencode_messages =
     \\SELECT sm.id AS id, sm.time_created AS time, sm.type AS role,
     \\  json_extract(sm.data,'$.model.providerID') AS provider,
@@ -145,9 +143,8 @@ const zcode_sessions =
     \\
 ;
 
-// ZCode stores every prompt and answer as a message row plus typed parts. The
-// database replaced the rollout JSONL files and holds the same sessions, so it
-// is the only zcode source read here.
+// ZCode stores every prompt and answer as a message row plus typed parts.
+// The database replaced the rollout JSONL files and holds the same sessions, so it is the only zcode source read here.
 const zcode_messages =
     \\SELECT m.id AS id, m.time_created AS time, json_extract(m.data,'$.role') AS role,
     \\  COALESCE(json_extract(m.data,'$.providerID'), json_extract(m.data,'$.model.providerID')) AS provider,
@@ -180,9 +177,7 @@ const anythingllm_sessions =
 ;
 
 const anythingllm_messages =
-    // ai-sync stored prompt/response pairs in one chat row with separate
-    // created/lastUpdated timestamps. Order by row + role, not by timestamp,
-    // or all prompts sort before all answers.
+    // ai-sync stored prompt/response pairs in one chat row with separate created/lastUpdated timestamps. Order by row + role, not by timestamp, or all prompts sort before all answers.
     \\SELECT c.id AS ord, 0 AS role_order, c.createdAt AS time, 'user' AS role, c.prompt AS content
     \\FROM workspace_chats c WHERE c.thread_id = {s} AND c.prompt IS NOT NULL
     \\UNION ALL
@@ -318,8 +313,7 @@ pub const Stats = struct {
     temporary: usize = 0,
 };
 
-/// Narrow a collection to one session (for `ai-export session`). An empty id
-/// or cwd means "don't filter on it"; both empty collects everything.
+/// Narrow a collection to one session (for `ai-export session`). An empty id or cwd means "don't filter on it"; both empty collects everything.
 pub const Select = struct {
     id: []const u8 = "",
     cwd: []const u8 = "",
@@ -329,8 +323,7 @@ fn pathEql(a: std.mem.Allocator, left: []const u8, right: []const u8) bool {
     return platform.pathEqual(a, platform.currentOs(), left, right);
 }
 
-/// Crush keeps a project-local database and no cwd column, so the project root
-/// is the directory above `.crush/`.
+/// Crush keeps a project-local database and no cwd column, so the project root is the directory above `.crush/`.
 fn crushCwd(db: []const u8) []const u8 {
     const dir = std.fs.path.dirname(db) orelse return "";
     return std.fs.path.dirname(dir) orelse "";
@@ -410,8 +403,7 @@ fn rowsOf(a: std.mem.Allocator, bytes: []const u8) []std.json.Value {
 }
 
 fn titleFromMessages(a: std.mem.Allocator, messages: []const Message, fallback: []const u8) ![]const u8 {
-    // Control preambles ("user input mode", "AGENTS.md instructions", context
-    // summaries) make terrible file names. Prefer the first genuine prompt.
+    // Control preambles ("user input mode", "AGENTS.md instructions", context summaries) make terrible file names. Prefer the first genuine prompt.
     const noise = [_][]const u8{ "user input mode", "agents.md", "context summary", "<system", "<environment", "this is a tool result" };
     for (messages) |message| {
         if (!std.mem.eql(u8, message.role, "user")) continue;
@@ -456,8 +448,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
     var attachments: std.ArrayList(Attachment) = .empty;
     var meta: ?std.json.ObjectMap = null;
     var time_raw: []const u8 = "";
-    // Last resort for stores without a timestamp field: the file's own mtime
-    // keeps each session on its own date instead of collapsing onto "now".
+    // Last resort for stores without a timestamp field: the file's own mtime keeps each session on its own date instead of collapsing onto "now".
     if (std.Io.Dir.cwd().statFile(io, path, .{})) |st| {
         if (st.mtime.nanoseconds > 0) {
             time_raw = try std.fmt.allocPrint(a, "{d}", .{@divTrunc(st.mtime.nanoseconds, std.time.ns_per_ms)});
@@ -472,8 +463,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
             const value = parseJson(a, trimmed) orelse continue;
             if (value == .object) {
                 if (time_raw.len == 0) time_raw = model.firstTime(value.object);
-                // JSONL stores (codex, claude, ...) put the session id, cwd and
-                // model in a header record; capture the first one.
+                // JSONL stores (codex, claude, ...) put the session id, cwd and model in a header record; capture the first one.
                 if (meta == null and isSessionMeta(value.object)) meta = value.object;
             }
             try normalize.collectMessages(a, value, &messages, 0);
@@ -493,8 +483,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
             if (model.jstr(obj, "messages_path")) |messages_path| {
                 if (std.fs.path.isAbsolute(messages_path)) {
                     if (readBounded(a, io, messages_path, 64 << 20)) |mb| {
-                        // Cline writes one pretty-printed JSON object here, not
-                        // JSONL — parse the whole file in one go.
+                        // Cline writes one pretty-printed JSON object here, not JSONL — parse the whole file in one go.
                         if (parseJson(a, mb)) |v| {
                             try normalize.collectMessages(a, v, &messages, 0);
                             try normalize.collectAttachments(a, v, &attachments, 0);
@@ -554,17 +543,13 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, o
         const child = std.fmt.allocPrint(a, "{s}/{s}", .{ path, entry.name }) catch continue;
         switch (entry.kind) {
             .directory => {
-                // Qwen stores each delegated agent under
-                // `subagents/<parent-session-id>/`; importing it would create a
-                // second file with the parent's session id. The `chats/` file
-                // is the authoritative transcript.
+                // Qwen stores each delegated agent under `subagents/<parent-session-id>/`; importing it would create a second file with the parent's session id.
+                // The `chats/` file is the authoritative transcript.
                 if (std.mem.eql(u8, spec.harness, "qwen") and std.mem.eql(u8, entry.name, "subagents")) continue;
                 walkDir(a, io, child, spec, out, stats, select);
             },
             .file => {
-                // Cline's `*.messages.json` is the message body of the
-                // companion session `*.json`; importing both duplicates it and
-                // loses the richer session metadata.
+                // Cline's `*.messages.json` is the message body of the companion session `*.json`; importing both duplicates it and loses the richer session metadata.
                 if (std.mem.eql(u8, spec.harness, "cline") and
                     (std.mem.endsWith(u8, entry.name, ".messages.json") or std.mem.endsWith(u8, entry.name, ".compaction.json"))) continue;
                 if (std.mem.endsWith(u8, entry.name, spec.suffix)) {

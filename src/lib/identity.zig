@@ -13,10 +13,8 @@ const platform = @import("platform.zig");
 const render = @import("render.zig");
 const tool = @import("tool.zig");
 
-/// Resolve harness/provider/model triples to agent-detect's alphanumeric
-/// `agent_id` (`<harness>-<provider>-<model>`). The recipe form of
-/// `agent-detect identify` is the only source: ids are never reimplemented or
-/// guessed here.
+/// Resolve harness/provider/model triples to agent-detect's alphanumeric `agent_id` (`<harness>-<provider>-<model>`).
+/// The recipe form of `agent-detect identify` is the only source: ids are never reimplemented or guessed here.
 pub const Resolver = struct {
     a: std.mem.Allocator,
     io: std.Io,
@@ -52,8 +50,7 @@ pub const Resolver = struct {
         return found;
     }
 
-    /// Cheap preflight: the binary exists and runs. Keeps bulk exports from
-    /// failing halfway through with a bare `AgentDetectUnavailable`.
+    /// Cheap preflight: the binary exists and runs. Keeps bulk exports from failing halfway through with a bare `AgentDetectUnavailable`.
     pub fn probe(self: *Resolver) !void {
         const exe = try self.locate();
         const argv = [_][]const u8{ exe, "--version" };
@@ -114,8 +111,7 @@ pub const Resolver = struct {
         return owned;
     }
 
-    /// The harness agent-detect reports for the current process, used when no
-    /// session env marker names it.
+    /// The harness agent-detect reports for the current process, used when no session env marker names it.
     pub fn detectHarness(self: *Resolver) !?[]const u8 {
         const exe = try self.locate();
         const argv = [_][]const u8{ exe, "identify" };

@@ -107,8 +107,7 @@ test "store path audit covers macOS and Linux roots" {
         }
     }
 
-    // Every file store row is HOME-relative and therefore resolves on both
-    // audited operating systems.
+    // Every file store row is HOME-relative and therefore resolves on both audited operating systems.
     for (readers.file_specs) |spec| {
         for ([_]platform.Os{ .linux, .macos }) |os| {
             var resolved = false;

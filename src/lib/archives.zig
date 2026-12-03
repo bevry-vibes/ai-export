@@ -121,8 +121,7 @@ fn ingestChatGpt(a: std.mem.Allocator, io: std.Io, value: std.json.Value, source
                 }
             }
         }
-        // The export's mapping object is not chronological; sort by the
-        // message's own create_time before emitting the transcript.
+        // The export's mapping object is not chronological; sort by the message's own create_time before emitting the transcript.
         std.mem.sort(ChatMsg, collected.items, {}, struct {
             fn lessThan(_: void, x: ChatMsg, y: ChatMsg) bool {
                 return x.time < y.time;
@@ -223,8 +222,7 @@ fn trashZipsUnder(a: std.mem.Allocator, io: std.Io, env: *const std.process.Envi
 }
 
 /// Read a zip with Zig's own reader, so Windows does not need `unzip`.
-/// Only the JSON members are extracted into the catalogue and, when they carry
-/// conversations, fed to the transcript ingest.
+/// Only the JSON members are extracted into the catalogue and, when they carry conversations, fed to the transcript ingest.
 fn extractZip(a: std.mem.Allocator, io: std.Io, path: []const u8, catalog: []const u8, harness: []const u8, stamp: []const u8, out: *std.ArrayList(Session), stats: *Stats) usize {
     var file = std.Io.Dir.cwd().openFile(io, path, .{}) catch {
         stats.failed += 1;
@@ -296,9 +294,7 @@ fn removeLegacyMixed(a: std.mem.Allocator, io: std.Io, archives_root: []const u8
     }
 }
 
-/// Import every transcript found under an already-relocated exports catalogue.
-/// No copying, no zip handling, no real harness stores — the catalogue is the
-/// single source for this mode.
+/// Import every transcript found under an already-relocated exports catalogue. No copying, no zip handling, no real harness stores — the catalogue is the single source for this mode.
 pub fn collectFromArchives(a: std.mem.Allocator, io: std.Io, archives_root: []const u8, out: *std.ArrayList(Session), stats: *Stats) !void {
     var pending: std.ArrayList([]const u8) = .empty;
     try pending.append(a, try a.dupe(u8, archives_root));
@@ -347,8 +343,7 @@ pub fn collectArchives(a: std.mem.Allocator, io: std.Io, env: *const std.process
                 const bytes = readFile(a, io, child) catch continue;
                 ingestJson(a, io, bytes, child, out, stats);
             }
-            // Extracted exports are catalogued; the transport zips are not
-            // needed any more. Trash (recoverable) rather than unlink.
+            // Extracted exports are catalogued; the transport zips are not needed any more. Trash (recoverable) rather than unlink.
             if (trash_enabled) trashZipsUnder(a, io, env, path);
             const parent = std.fs.path.dirname(path) orelse "";
             if (parent.len > 0) {

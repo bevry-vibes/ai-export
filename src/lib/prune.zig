@@ -20,9 +20,8 @@ pub const Candidate = struct {
     matched: []const u8,
 };
 
-/// Discover the same sessions the exporter would see, then keep only those
-/// the exporter would filter out as agent-detect noise. Both list and delete
-/// use this so the reviewed set and the deleted set match.
+/// Discover the same sessions the exporter would see, then keep only those the exporter would filter out as agent-detect noise.
+/// Both list and delete use this so the reviewed set and the deleted set match.
 fn captureLines(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]u8 {
     var child = std.process.spawn(io, .{ .argv = argv, .stdout = .pipe, .stderr = .ignore }) catch return error.SqliteUnavailable;
     var out: std.ArrayList(u8) = .empty;
@@ -43,8 +42,7 @@ fn captureLines(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]u
     return out.toOwnedSlice(a);
 }
 
-/// OpenCode's harness API only resolves sessions in session_v2; legacy rows in
-/// the old session table cannot be deleted and are therefore ignored.
+/// OpenCode's harness API only resolves sessions in session_v2; legacy rows in the old session table cannot be deleted and are therefore ignored.
 pub fn opencodeV2Ids(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map) ?std.StringHashMap(void) {
     const os = platform.currentOs();
     const sqlite = (tool.find(a, io, env, null, "sqlite3") catch return null) orelse return null;
@@ -97,8 +95,7 @@ fn runApi(io: std.Io, argv: []const []const u8) !void {
     }
 }
 
-/// Crush sessions are discovered from per-project databases; derive the
-/// project directory from the source path so the CLI finds the right store.
+/// Crush sessions are discovered from per-project databases; derive the project directory from the source path so the CLI finds the right store.
 fn projectDir(source_path: []const u8) []const u8 {
     const hash = std.mem.lastIndexOfScalar(u8, source_path, '#') orelse return "";
     const dir = std.fs.path.dirname(source_path[0..hash]) orelse return "";
@@ -111,8 +108,7 @@ fn removeFile(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.
     };
 }
 
-/// Directory a harness CLI needs in order to find the session. Crush keeps
-/// sessions in project-local stores, so its --cwd must point at the project.
+/// Directory a harness CLI needs in order to find the session. Crush keeps sessions in project-local stores, so its --cwd must point at the project.
 pub fn inspectDir(session: model.Session) []const u8 {
     if (std.mem.eql(u8, session.harness, "crush")) return projectDir(session.source_path);
     return session.cwd;
@@ -130,8 +126,7 @@ pub fn showCommand(a: std.mem.Allocator, session: model.Session, cwd: []const u8
     return std.fmt.allocPrint(a, "# no show API for {s}", .{session.harness});
 }
 
-/// The exact CLI invocation used to delete one harness session, or null when
-/// that harness has no supported delete API. Pure so it can be tested.
+/// The exact CLI invocation used to delete one harness session, or null when that harness has no supported delete API. Pure so it can be tested.
 pub fn apiCommand(a: std.mem.Allocator, harness: []const u8, id: []const u8, cwd: []const u8) ?[]const []const u8 {
     const with_cwd = std.mem.eql(u8, harness, "crush") and cwd.len > 0;
     var count: usize = 4;

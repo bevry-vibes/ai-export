@@ -96,8 +96,7 @@ fn generateTitle(a: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
     if (cache.get(session.id)) |cached| return cached;
     const initial = if (session.messages.len > 0) session.messages[0].content else "";
     if (initial.len == 0) return null;
-    // Generic harness-generated titles can be replaced from the opening line
-    // without spending an fm call.
+    // Generic harness-generated titles can be replaced from the opening line without spending an fm call.
     if (generic) {
         const line_end = std.mem.indexOfScalar(u8, initial, '\n') orelse initial.len;
         const line = std.mem.trim(u8, initial[0..line_end], " \t#*-_\">");
@@ -284,8 +283,7 @@ fn actionLine(a: std.mem.Allocator, buf: *std.ArrayList(u8), action: []const u8,
     });
 }
 
-/// One queue per harness: sessions within it are deleted in order, while
-/// different harness queues run in parallel threads.
+/// One queue per harness: sessions within it are deleted in order, while different harness queues run in parallel threads.
 fn drainQueue(job: QueueJob) void {
     const result = job.result;
     for (job.indices) |index| {
@@ -360,8 +358,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
     if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "AI" });
 
     var candidates = try collectNoise(a, io, env, only);
-    // The session running this command matched only because its prompt quotes
-    // the noise phrases; it is not agent-detect noise itself.
+    // The session running this command matched only because its prompt quotes the noise phrases; it is not agent-detect noise itself.
     if (current.len > 0) {
         var ci = candidates.items.len;
         while (ci > 0) {
@@ -713,8 +710,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "\n");
         };
     }
-    // --harness narrows every source, including archives and Kagi shares, not
-    // only the file and SQL stores discovered above.
+    // --harness narrows every source, including archives and Kagi shares, not only the file and SQL stores discovered above.
     if (only.len > 0) {
         var i: usize = sessions.items.len;
         while (i > 0) {
@@ -770,9 +766,8 @@ fn mainInner(init: std.process.Init) !u8 {
         try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = cache_path, .data = cache_out.items });
     }
 
-    // Known cross-harness copies: only byte-identical (normalised) duplicates
-    // are quarantined. Variants and extended copies stay in their harness
-    // directory with a link back to the original transcript.
+    // Known cross-harness copies: only byte-identical (normalised) duplicates are quarantined.
+    // Variants and extended copies stay in their harness directory with a link back to the original transcript.
     for (report.duplicates) |dup| {
         if (!std.mem.eql(u8, dup.confidence, "high")) continue;
         const copy_id = if (std.mem.eql(u8, dup.copy_harness, dup.a_harness)) dup.a_id else dup.b_id;

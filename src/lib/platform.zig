@@ -9,12 +9,10 @@
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// The operating systems the exporter knows how to address. Tests exercise all
-/// three; the running binary uses `currentOs`.
+/// The operating systems the exporter knows how to address. Tests exercise all three; the running binary uses `currentOs`.
 pub const Os = enum { macos, linux, windows };
 
-/// A platform data root. Harness rows name one of these roots and carry a
-/// relative path, so a path table row reads as one line per operating system.
+/// A platform data root. Harness rows name one of these roots and carry a relative path, so a path table row reads as one line per operating system.
 pub const Location = enum {
     home,
     data,
@@ -44,8 +42,7 @@ fn envValue(env: *const std.process.Environ.Map, key: []const u8) ?[]const u8 {
     return value;
 }
 
-/// `HOME` on macOS and Linux, `USERPROFILE` on Windows. The other variable is
-/// still accepted as a fallback so a POSIX-style shell on Windows keeps working.
+/// `HOME` on macOS and Linux, `USERPROFILE` on Windows. The other variable is still accepted as a fallback so a POSIX-style shell on Windows keeps working.
 pub fn homeDir(env: *const std.process.Environ.Map, os: Os) ?[]const u8 {
     if (os == .windows) return envValue(env, "USERPROFILE") orelse envValue(env, "HOME");
     return envValue(env, "HOME") orelse envValue(env, "USERPROFILE");
@@ -57,8 +54,7 @@ fn joinOs(a: std.mem.Allocator, os: Os, parts: []const []const u8) ![]const u8 {
 }
 
 fn nativeJoin(a: std.mem.Allocator, os: Os, parts: []const []const u8) ![]const u8 {
-    // On the host we can use the native join, which resolves drive and UNC
-    // forms correctly. Tests on Linux still target the requested OS spelling.
+    // On the host we can use the native join, which resolves drive and UNC forms correctly. Tests on Linux still target the requested OS spelling.
     if (currentOs() == os) return std.fs.path.join(a, parts);
     return joinOs(a, os, parts);
 }
@@ -111,8 +107,7 @@ pub fn localAppDataDir(a: std.mem.Allocator, env: *const std.process.Environ.Map
     };
 }
 
-/// The roaming application-data root. macOS shares Application Support, while
-/// Linux keeps configuration under XDG_CONFIG_HOME.
+/// The roaming application-data root. macOS shares Application Support, while Linux keeps configuration under XDG_CONFIG_HOME.
 pub fn appDataDir(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: Os) !?[]const u8 {
     return configDir(a, env, os);
 }
@@ -127,8 +122,7 @@ pub fn baseDir(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: Os
     };
 }
 
-/// Resolve one store candidate, or null when the platform root is unavailable
-/// or the candidate does not apply to this operating system.
+/// Resolve one store candidate, or null when the platform root is unavailable or the candidate does not apply to this operating system.
 pub fn resolveStorePath(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: Os, path: StorePath) !?[]const u8 {
     if (path.os) |only| {
         if (only != os) return null;
@@ -151,8 +145,7 @@ fn comparable(a: std.mem.Allocator, os: Os, path: []const u8) ![]const u8 {
     return out;
 }
 
-/// Case-insensitive on Windows, exact elsewhere. Used to match a stored cwd to
-/// the shell's cwd without rejecting Windows' separator and case differences.
+/// Case-insensitive on Windows, exact elsewhere. Used to match a stored cwd to the shell's cwd without rejecting Windows' separator and case differences.
 pub fn pathEqual(a: std.mem.Allocator, os: Os, left: []const u8, right: []const u8) bool {
     const l = comparable(a, os, left) catch left;
     const r = comparable(a, os, right) catch right;
@@ -160,8 +153,7 @@ pub fn pathEqual(a: std.mem.Allocator, os: Os, left: []const u8, right: []const 
     return std.mem.eql(u8, l, r);
 }
 
-/// Default executable suffix handling. The caller only uses this when a bare
-/// command name has to be resolved through PATH.
+/// Default executable suffix handling. The caller only uses this when a bare command name has to be resolved through PATH.
 pub fn executableNames(a: std.mem.Allocator, os: Os, name: []const u8) ![]const []const u8 {
     if (os != .windows) {
         const names = try a.alloc([]const u8, 1);

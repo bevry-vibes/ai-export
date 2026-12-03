@@ -23,8 +23,7 @@ fn run(io: std.Io, argv: []const []const u8) bool {
     };
 }
 
-/// Move a path to the platform's trash. Returns false when no trash tool is
-/// available; the caller then decides whether permanent deletion is acceptable.
+/// Move a path to the platform's trash. Returns false when no trash tool is available; the caller then decides whether permanent deletion is acceptable.
 pub fn move(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8) bool {
     switch (platform.currentOs()) {
         .macos => {
@@ -43,15 +42,13 @@ pub fn move(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Ma
                 if (run(io, &.{ exe, "-s", path })) return true;
             }
         },
-        // The Windows Recycle Bin path is validated on a Windows host before it
-        // is added; until then cleanup falls back to permanent deletion.
+        // The Windows Recycle Bin path is validated on a Windows host before it is added; until then cleanup falls back to permanent deletion.
         .windows => return false,
     }
     return false;
 }
 
-/// Trash when possible, otherwise delete permanently. On Windows the fallback
-/// prints one warning because the deletion is not recoverable.
+/// Trash when possible, otherwise delete permanently. On Windows the fallback prints one warning because the deletion is not recoverable.
 pub fn remove(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, path: []const u8) !void {
     if (move(a, io, env, path)) return;
     if (platform.currentOs() == .windows) {

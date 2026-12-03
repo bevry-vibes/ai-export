@@ -56,8 +56,7 @@ const config_toml =
     \\secretGroup = 1
 ;
 
-/// These are the only Desert Ant Redact categories that remain masked. Every
-/// other Redact label is restored from the placeholder map after scanning.
+/// These are the only Desert Ant Redact categories that remain masked. Every other Redact label is restored from the placeholder map after scanning.
 const approved_labels = [_][]const u8{
     "CREDIT_CARD",
     "BANK_ACCOUNT",
@@ -74,9 +73,8 @@ const Finding = struct {
     secret: []const u8,
 };
 
-/// Runs gitleaks for technical secrets, then Desert Ant Redact for approved
-/// identity/financial categories. The gitleaks config is embedded and passed
-/// through `GITLEAKS_CONFIG_TOML`, so no external config file is required.
+/// Runs gitleaks for technical secrets, then Desert Ant Redact for approved identity/financial categories.
+/// The gitleaks config is embedded and passed through `GITLEAKS_CONFIG_TOML`, so no external config file is required.
 pub const Redactor = struct {
     a: std.mem.Allocator,
     io: std.Io,
@@ -259,8 +257,7 @@ pub const Redactor = struct {
 
     fn keepApproved(label: []const u8, original: []const u8) bool {
         if (!isApproved(label)) return false;
-        // Avoid known false positives on long plan ids while keeping the
-        // approved categories masked when they have their real shape.
+        // Avoid known false positives on long plan ids while keeping the approved categories masked when they have their real shape.
         if (std.mem.eql(u8, label, "SSN")) return looksLikeNumericId(original, 9, 9);
         if (std.mem.eql(u8, label, "ROUTING_NUMBER")) return looksLikeNumericId(original, 9, 9);
         if (std.mem.eql(u8, label, "CREDIT_CARD")) return looksLikeNumericId(original, 12, 19);

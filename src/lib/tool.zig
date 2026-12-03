@@ -37,10 +37,9 @@ fn searchPath(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.
     return null;
 }
 
-/// Resolve an executable using the documented override variable first, then
-/// PATH. On Windows each bare name is tried with the usual executable suffixes.
-/// Returns null when the tool is absent; callers decide whether that is fatal
-/// or whether a fallback flag applies.
+/// Resolve an executable using the documented override variable first, then PATH.
+/// On Windows each bare name is tried with the usual executable suffixes.
+/// Returns null when the tool is absent; callers decide whether that is fatal or whether a fallback flag applies.
 pub fn findForOs(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, os: platform.Os, override_key: ?[]const u8, name: []const u8) !?[]const u8 {
     if (override_key) |key| {
         if (env.get(key)) |value_raw| {
