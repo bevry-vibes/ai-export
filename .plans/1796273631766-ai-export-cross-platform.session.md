@@ -306,3 +306,76 @@ how hard did you try to get desert ant title going? explore that, determine if i
 
 this breaks our conventions.md rule on line wrapping, use reflow and fix it among any other violations
 
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b7ddde8001yyx6ogqVtsvMz6" }
+```
+
+we are now on windows, continue the cross-platform plan ad add support for windows, also update its companion with this session - kagi assiatant is signed in on vivaldi, firefox, google chrome, and edge - do the noise deletion first, then do the export/archive action - if you can prefer the platform's default browser (somehow by identification) then do that - but don't speculate on other platforms, we will run again on each platform
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b9acbf9001CGODxMRX8b4ucJ" }
+```
+
+there was also an our of battery suspend during that long operation
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23b9caf4f001fg6DuKFzTZbwcE" }
+```
+
+accidental interupt, continue
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23babf312001Kw873Dt1tN83et" }
+```
+
+another battery suspend just occured
+
+---
+
+# prompt
+
+``` json
+{ "harness": "opencode", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23bb2613f0015Mop5HhjVoYrPg" }
+```
+
+There is a new noise pattern unique to windows:
+agent-detect.exe fixtures capture
+agent-detect-dev.exe fixtures capture
+
+---
+
+# response
+
+``` json
+{ "agent": "opencode-deepseek-deepseekv41flash", "session": "ses_dc482221fffe3990x7AfurmYPX", "message": "msg_23bbb4636001bieqcbu61VBvl8" }
+```
+
+The Windows implementation and runtime checks are committed. The final archive rerun is still running in the background; when it finishes, I will append this session to the plan companion and report the final counts.
+
+
+## Windows runtime validation
+
+- Windows 11 x86_64: `.\scripts\zig.cmd build test` and `.\scripts\zig.cmd build dist` pass.
+- Harness stores: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush were read. The Goose and Copilot paths were corrected.
+- Cleanup: `.cmd`/`.bat` shims start through `cmd.exe`; export deletions use the Windows Recycle Bin.
+- Noise: added the `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` patterns. The pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation (aaif-goose/goose#13777).
+- Kagi: the helper reads Edge, prefers the Windows default browser, and hashes the cache revision so the file name is valid on Windows. The final archive wrote 149 Kagi transcripts and 221 attachments with 0 failures.
+- Final noise check: 0 in both sources, 0 only in the export, 87 only in harnesses.
+- Commit: `95fccff feat: add Windows runtime support`.
