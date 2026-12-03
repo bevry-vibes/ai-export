@@ -52,7 +52,7 @@ OPTIONS:
 --help | -h | help
     Show this help information.
 --version | -V | version
-    Print the ai-export version.
+    Print the `ai-export` version.
 
 ACTIONS:
 & export [...output] [...harness]
@@ -88,7 +88,7 @@ ACTIONS:
         Skip secret and identity redaction.
 
 & noise list [...output] [...harness] [...sources]
-    List agent-detect noise sessions in the selected sources.
+    List `agent-detect` noise sessions in the selected sources.
 
 & noise delete [...output] [...harness] [...sources]
     Delete noise sessions through each harness API or from the export.
