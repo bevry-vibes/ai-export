@@ -24,6 +24,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
 - [x] Windows Title runs through `litert-lm` v0.20.1 and the LiteRT model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`; the model generated the headings in this plan companion.
 - [x] Desert Ant Redact runs on Windows through the official Windows CLI build from Desert-Ant-Labs/desert-ant-cli#10 (0.8.0, core 6.0.0). `ai-export session` now runs without `--unsafe`. The pull request is not merged yet; its Windows package builds, but its smoke gate still fails without ffmpeg. Redact works without ffmpeg.
+- [x] Add `scripts/redact-session.py` as a LiteRT fallback for Windows hosts without the CLI. It uses the official int8 model through `ai-edge-litert`, 256-token windows, and deterministic checks for SSN, EIN, IBAN, and cards. Validated on Windows 10 with `AI_EXPORT_REDACT`.
 
 Windows runtime result: the final archive wrote 149 Kagi transcripts and 221 attachments, with 0 failures. The noise pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation. The final plan companion was generated with gitleaks and Desert Ant Redact, and its headings with Desert Ant Title.
 

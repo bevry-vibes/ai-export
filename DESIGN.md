@@ -223,6 +223,22 @@ The released Desert Ant CLI runs on macOS and Linux. The Windows x64 build in De
 
 The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The pull request builds the Windows zip, but its verify job still fails the Windows smoke gate without ffmpeg. Redact itself works without ffmpeg.
 
+### LiteRT Redact bridge
+
+`scripts/redact-session.py` is a fallback for Windows hosts without the Desert Ant CLI. It runs the official 24.5MB int8 Redact model through `ai-edge-litert` and `tokenizers`. It uses 256-token windows with 64-token overlap and deterministic checks for SSN, EIN, IBAN, and cards. It emits only the approved labels, so the restore step in `redact.zig` stays in one place.
+
+Set `AI_EXPORT_REDACT` to `scripts\redact-session.cmd` to force the bridge. Without the variable, the CLI is preferred and the bridge is used only when the CLI is absent. `scripts/redact-session.cmd` creates a uv virtual environment under `%LOCALAPPDATA%\ai-export\redact-venv`. The model files live under `%LOCALAPPDATA%\ai-export\models\redact` or `AI_EXPORT_REDACT_MODEL_DIR`:
+
+```powershell
+$models = "$env:LOCALAPPDATA\ai-export\models\redact"
+mkdir $models -Force
+curl.exe -fL --output "$models\redact.tflite" "https://huggingface.co/desert-ant-labs/redact/resolve/main/redact.tflite"
+curl.exe -fL --output "$models\tokenizer.json" "https://huggingface.co/desert-ant-labs/redact/resolve/main/tokenizer.json"
+curl.exe -fL --output "$models\config.json" "https://huggingface.co/desert-ant-labs/redact/resolve/main/config.json"
+```
+
+The bridge was validated on Windows 10 x86_64. It is slower than the native CLI and is not the default when the CLI is present.
+
 ### iCloud output folders
 
 The default `~/AI` is outside iCloud. If `--output` points inside iCloud Drive, iCloud can restore deleted generations after a purge. On macOS, exclude that folder from iCloud sync with:

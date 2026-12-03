@@ -9,6 +9,7 @@
 const std = @import("std");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
+const platform = @import("platform.zig");
 const render = @import("render.zig");
 const tool = @import("tool.zig");
 
@@ -166,7 +167,42 @@ pub const Redactor = struct {
         return findings.toOwnedSlice(self.a) catch return error.OutOfMemory;
     }
 
+    fn hasSeparator(name: []const u8) bool {
+        return std.mem.indexOfAny(u8, name, "/\\") != null;
+    }
+
+    /// The LiteRT Redact bridge is an alternative to the Desert Ant CLI on Windows. It uses the same official model files and emits the same JSON shape.
+    fn findBridge(self: *Redactor) !?[]const u8 {
+        if (platform.currentOs() != .windows) return null;
+        if (self.env.get("AI_EXPORT_REDACT")) |value_raw| {
+            const value = std.mem.trim(u8, value_raw, " \t\r\n");
+            if (value.len > 0) {
+                if (hasSeparator(value)) {
+                    if (std.Io.Dir.cwd().statFile(self.io, value, .{})) |_| {
+                        return try self.a.dupe(u8, value);
+                    } else |_| {}
+                } else if (try tool.find(self.a, self.io, self.env, null, value)) |found| {
+                    return found;
+                }
+            }
+        }
+        const candidates = [_][]const u8{ "scripts/redact-session.cmd", "redact-session.cmd" };
+        for (candidates) |candidate| {
+            if (std.Io.Dir.cwd().statFile(self.io, candidate, .{})) |_| {
+                return try self.a.dupe(u8, candidate);
+            } else |_| {}
+        }
+        return null;
+    }
+
     fn redactIdentity(self: *Redactor, text: []const u8) ![]const u8 {
+        // An explicit AI_EXPORT_REDACT wins. Otherwise the official CLI is preferred, and the LiteRT bridge is the fallback.
+        const explicit_bridge = self.env.get("AI_EXPORT_REDACT") != null;
+        if (explicit_bridge) {
+            if (try self.findBridge()) |bridge| {
+                if (try self.runDesertant(bridge, text)) |value| return value;
+            }
+        }
         if (self.desertant_exe) |cached| {
             if (try self.runDesertant(cached, text)) |value| return value;
         }
@@ -181,14 +217,20 @@ pub const Redactor = struct {
                 return value;
             }
         }
+        if (!explicit_bridge) {
+            if (try self.findBridge()) |bridge| {
+                if (try self.runDesertant(bridge, text)) |value| return value;
+            }
+        }
         self.last_error = desertant_unavailable;
         return error.RedactUnavailable;
     }
 
     /// `null` means "not found on this candidate"; a real failure returns an error.
     fn runDesertant(self: *Redactor, exe: []const u8, text: []const u8) !?[]const u8 {
-        const argv = [_][]const u8{ exe, "redact", "--json" };
-        const result = exec.run(self.a, self.io, &argv, text) catch |err| switch (err) {
+        const args = [_][]const u8{ "redact", "--json" };
+        const argv = try tool.commandArgv(self.a, self.env, exe, &args);
+        const result = exec.run(self.a, self.io, argv, text) catch |err| switch (err) {
             error.FileNotFound => return null,
             else => return err,
         };
