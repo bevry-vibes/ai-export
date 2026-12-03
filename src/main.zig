@@ -22,6 +22,7 @@ const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
 const platform = @import("lib/platform.zig");
 const tool = @import("lib/tool.zig");
+const trash = @import("lib/trash.zig");
 
 pub const usage = help.usage;
 
@@ -288,10 +289,19 @@ fn drainQueue(job: QueueJob) void {
     const result = job.result;
     for (job.indices) |index| {
         const candidate = job.candidates[index];
-        if (std.mem.eql(u8, result.harness, "opencode") and job.v2 != null and !job.v2.?.contains(candidate.session.id)) {
-            result.ignored += 1;
-            streamAction(job.a, job.io, job.widths, "legacy", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
-            continue;
+        if (std.mem.eql(u8, result.harness, "opencode")) {
+            if (job.v2) |v2| {
+                if (!v2.contains(candidate.session.id)) {
+                    result.ignored += 1;
+                    streamAction(job.a, job.io, job.widths, "legacy", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+                    continue;
+                }
+            } else {
+                // The session_v2 index was unreadable: do not call a delete API that cannot resolve legacy ids.
+                result.ignored += 1;
+                streamAction(job.a, job.io, job.widths, "unverified", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+                continue;
+            }
         }
         if (job.current.len > 0 and std.mem.eql(u8, candidate.session.id, job.current)) {
             result.ignored += 1;
@@ -406,7 +416,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
                     const key = try keyOf(a, entry.harness, entry.id);
                     if (harness_keys.contains(key)) continue;
                     export_only += 1;
-                    try writeNoiseLine(a, io, widths, entry.harness, entry.id, entry.cwd, entry.matched, entry.users, entry.systems, try std.fmt.allocPrint(a, "cat {s}", .{entry.json_path}));
+                    try writeNoiseLine(a, io, widths, entry.harness, entry.id, entry.cwd, entry.matched, entry.users, entry.systems, try prune.showPathCommand(a, entry.json_path));
                 }
             }
             if (from_harness) {
@@ -479,7 +489,8 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
                 for (exported.items) |entry| {
                     prune.removeExport(a, io, env, entry);
                     removed += 1;
-                    actionLine(a, &tempOut, "deleted", widths, entry.harness, entry.id, entry.cwd, std.fmt.allocPrint(a, "trash {s}", .{entry.json_path}) catch "");
+                    const label = trash.commandLabel(a, entry.json_path) catch "";
+                    actionLine(a, &tempOut, "deleted", widths, entry.harness, entry.id, entry.cwd, label);
                 }
             }
             if (tempOut.items.len > 0) writeOut(io, tempOut.items);
@@ -546,7 +557,7 @@ fn mainInner(init: std.process.Init) !u8 {
         _ = positional.orderedRemove(0);
     } else if (std.mem.eql(u8, positional.items[0], "session")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
-            writeErr(io, "HOME is not set\n");
+            writeErr(io, "the home directory is not set\n");
             return 1;
         };
         const outcome = try session_mod.run(a, io, home, env, positional.items[1..]);
@@ -555,7 +566,7 @@ fn mainInner(init: std.process.Init) !u8 {
         return outcome.exit;
     } else if (std.mem.eql(u8, positional.items[0], "noise")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
-            writeErr(io, "HOME is not set\n");
+            writeErr(io, "the home directory is not set\n");
             return 1;
         };
         return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
@@ -618,7 +629,7 @@ fn mainInner(init: std.process.Init) !u8 {
     }
 
     const home = platform.homeDir(env, platform.currentOs()) orelse {
-        writeErr(io, "HOME is not set\n");
+        writeErr(io, "the home directory is not set\n");
         return 1;
     };
     if (output.len == 0) output = try std.fs.path.join(a, &.{ home, "AI" });

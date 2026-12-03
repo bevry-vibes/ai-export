@@ -213,7 +213,7 @@ const crush_messages =
     \\SELECT m.id AS id, m.created_at AS time, m.role AS role,
     \\  COALESCE(m.is_summary_message, 0) AS is_summary,
     \\  COALESCE(m.provider,'') AS provider,
-    \\  COALESCE(NULLIF(m.model_name,''), NULLIF(m.model,'')) AS model,
+    \\  COALESCE(m.model,'') AS model,
     \\  (SELECT group_concat(json_extract(je.value,'$.data.text'), char(10))
     \\   FROM json_each(m.parts) je
     \\   WHERE json_extract(je.value,'$.type') = 'text') AS content
@@ -271,6 +271,7 @@ pub const sql_specs = [_]SqlSpec{
         .paths = &.{
             .{ .os = .macos, .location = .data, .relative = "anythingllm-desktop/storage/anythingllm.db" },
             .{ .os = .linux, .location = .config, .relative = "anythingllm-desktop/storage/anythingllm.db" },
+            .{ .os = .windows, .location = .app_data, .relative = "anythingllm-desktop/storage/anythingllm.db" },
         },
         .sessions_sql = anythingllm_sessions,
         .messages_sql = anythingllm_messages,
@@ -280,7 +281,8 @@ pub const sql_specs = [_]SqlSpec{
         .paths = &.{
             .{ .os = .macos, .location = .home, .relative = ".local/share/goose/sessions/sessions.db" },
             .{ .os = .linux, .location = .data, .relative = "goose/sessions/sessions.db" },
-            .{ .os = .windows, .location = .home, .relative = ".local/share/goose/sessions/sessions.db" },
+            .{ .os = .windows, .location = .app_data, .relative = "Block/goose/data/sessions/sessions.db" },
+            .{ .os = .windows, .location = .app_data, .relative = "Block/goose/sessions/sessions.db" },
         },
         .sessions_sql = goose_sessions,
         .messages_sql = goose_messages,
@@ -298,6 +300,7 @@ pub const sql_specs = [_]SqlSpec{
         .paths = &.{
             .{ .os = .macos, .location = .data, .relative = "Code/User/globalStorage/github.copilot-chat/session-store.db" },
             .{ .os = .linux, .location = .config, .relative = "Code/User/globalStorage/github.copilot-chat/session-store.db" },
+            .{ .os = .windows, .location = .app_data, .relative = "Code/User/globalStorage/github.copilot-chat/session-store.db" },
         },
         .sessions_sql = copilot_sessions,
         .messages_sql = copilot_messages,

@@ -4,7 +4,7 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273631766-ai-export-cross-platform.session.md](1796273631766-ai-export-cross-platform.session.md)
 
-Status: in progress — Linux and macOS paths, tool lookup, zip handling, cleanup, CI matrix, and docs implemented; Windows runtime validation remains
+Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, and Kagi export are validated; Windows Title/Redact execution and Windows ARM64 runtime remain unverified
 
 ## Progress
 
@@ -14,11 +14,17 @@ Status: in progress — Linux and macOS paths, tool lookup, zip handling, cleanu
 - [x] Desert Ant Title absence now warns once and falls back to untitled headings; redaction still fails closed.
 - [x] Linux/Windows titles use the official Title LiteRT bundle through `litert-lm`; macOS keeps the native Desert Ant CLI. Model and executable are opt-in, with env overrides and clear missing-tool behavior.
 - [x] Zip import uses Zig's `std.zip`; no `unzip` dependency.
-- [x] Cleanup uses `trash` (macOS), `gio trash`/`trash` (Linux), and a warned permanent fallback on Windows; Goose deletes one session per API call with no POSIX shell.
+- [x] Cleanup uses `trash` (macOS), `gio trash`/`trash` (Linux), and the Recycle Bin on Windows with a warned permanent fallback; Goose deletion is skipped because its CLI needs an interactive terminal (aaif-goose/goose#13777).
 - [x] Windows console code page set at startup; Windows binaries cross-compile.
 - [x] GitHub Actions test matrix (Ubuntu, macOS, Windows) and a pinned-toolchain cross-compile job.
 - [x] README platform support table and DESIGN updates.
-- [ ] Windows runtime path audit and Title/Redact validation — deferred until a Windows host is available.
+- [x] Windows runtime path audit on Windows 11 x86_64: opencode, kilo, zcode, goose, copilot, cline, pi, qwen, and crush stores were read; the Goose and Copilot paths were corrected.
+- [x] Windows CLI lookup prefers `.exe` and runs `.cmd`/`.bat` shims through `cmd.exe`; Recycle Bin cleanup uses `SHFileOperationW`.
+- [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge and prefers the Windows default browser.
+- [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
+- [ ] Windows Title/Redact runtime validation remains optional; both tools are absent on the tested host, so `session` used the documented fallback flags.
+
+Windows runtime result: the final archive wrote 149 Kagi transcripts and 221 attachments, with 0 failures. The noise pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation.
 
 
 ## Context
@@ -36,11 +42,11 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 | `sqlite3` CLI | yes | yes | install separately |
 | `gitleaks` | yes | yes | install separately |
 | Desert Ant Redact CLI | documented Apple silicon | yes | no documented native CLI |
-| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm` (pending runtime validation) |
+| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm`; missing-tool fallback validated |
 | `fm` title generation | Apple silicon | no | no |
 | `unzip` for archives | not needed | not needed | not needed |
-| Trash integration | `trash` | `gio trash` or `trash` | permanent delete with warning (pending recycle bin) |
-| Goose batch delete | one call per session | one call per session | one call per session |
+| Trash integration | `trash` | `gio trash` or `trash` | Recycle Bin via `SHFileOperationW`; permanent delete with warning on failure |
+| Goose batch delete | skipped: CLI needs a TTY | skipped: CLI needs a TTY | skipped: CLI needs a TTY (aaif-goose/goose#13777) |
 
 ## Goals
 
@@ -127,7 +133,7 @@ Prefer option 1 if the zip reader stays small. Otherwise use option 2 with expli
 ### 7. Replace POSIX-only cleanup
 
 - Replace `/usr/bin/trash` with a small platform function: macOS trash CLI, Linux `gio trash` when available, Windows Recycle Bin or permanent delete with a warning.
-- Replace the Goose batch command that uses `/bin/sh` and `/usr/bin/script`. Use one `goose session remove --session-id <id>` call per session on every OS, or a documented platform equivalent.
+- Replace the Goose batch command that uses `/bin/sh` and `/usr/bin/script`. Do not call `goose session remove` non-interactively: current releases ask for a terminal confirmation and have no `--yes` flag (aaif-goose/goose#13777), so Goose is reported as ignored until upstream adds one.
 - Keep the harness CLI delete path. Never write to a harness store directly.
 
 ### 8. Fix Windows console and path details

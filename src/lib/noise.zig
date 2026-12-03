@@ -14,6 +14,9 @@ const model = @import("model.zig");
 const patterns = [_][]const u8{
     "agentdetectdev fixtures capture",
     "agentdetect fixtures capture",
+    // Windows command lines keep the executable suffix. Normalisation removes the dot, not the `exe`.
+    "agentdetectdevexe fixtures capture",
+    "agentdetectexe fixtures capture",
     "reply with exactly",
     "reply with thesingleword pong",
 };

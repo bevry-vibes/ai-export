@@ -68,6 +68,32 @@ pub fn require(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ
     return (try find(a, io, env, override_key, name)) orelse error.ToolUnavailable;
 }
 
+/// Windows `CreateProcess` cannot start a `.cmd` or `.bat` file directly. The caller passes the resolved executable and its arguments; this helper returns an argv that starts through `cmd.exe` when needed.
+pub fn commandArgvForOs(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: platform.Os, exe: []const u8, args: []const []const u8) ![]const []const u8 {
+    const extension = std.fs.path.extension(exe);
+    const batch = os == .windows and
+        (std.ascii.eqlIgnoreCase(extension, ".cmd") or std.ascii.eqlIgnoreCase(extension, ".bat"));
+    if (!batch) {
+        const argv = try a.alloc([]const u8, args.len + 1);
+        argv[0] = exe;
+        @memcpy(argv[1..], args);
+        return argv;
+    }
+    const comspec = env.get("COMSPEC") orelse "cmd.exe";
+    const argv = try a.alloc([]const u8, args.len + 5);
+    argv[0] = comspec;
+    argv[1] = "/d";
+    argv[2] = "/s";
+    argv[3] = "/c";
+    argv[4] = exe;
+    @memcpy(argv[5..], args);
+    return argv;
+}
+
+pub fn commandArgv(a: std.mem.Allocator, env: *const std.process.Environ.Map, exe: []const u8, args: []const []const u8) ![]const []const u8 {
+    return commandArgvForOs(a, env, platform.currentOs(), exe, args);
+}
+
 test "find resolves an executable through a fake PATH" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -75,12 +101,31 @@ test "find resolves an executable through a fake PATH" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "demo-tool", .data = "#!/bin/sh\n" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "demo-tool.exe", .data = "" });
     const dir = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
 
     var env = std.process.Environ.Map.init(a);
     try env.put("PATH", dir);
     const found = (try findForOs(a, std.testing.io, &env, platform.currentOs(), null, "demo-tool")).?;
-    try std.testing.expect(std.mem.endsWith(u8, found, "demo-tool"));
+    try std.testing.expect(std.mem.indexOf(u8, found, "demo-tool") != null);
+}
+
+test "Windows command names prefer native images and batch files are wrapped" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const names = try platform.executableNames(a, .windows, "kilo");
+    try std.testing.expectEqualStrings("kilo.exe", names[0]);
+    try std.testing.expectEqualStrings("kilo.cmd", names[2]);
+
+    var env = std.process.Environ.Map.init(a);
+    try env.put("COMSPEC", "C:\\Windows\\System32\\cmd.exe");
+    const plain = try commandArgvForOs(a, &env, .windows, "C:\\tools\\opencode.exe", &.{ "session", "delete" });
+    try std.testing.expectEqualStrings("C:\\tools\\opencode.exe", plain[0]);
+    const batch = try commandArgvForOs(a, &env, .windows, "C:\\tools\\kilo.cmd", &.{ "session", "delete" });
+    try std.testing.expectEqualStrings("C:\\Windows\\System32\\cmd.exe", batch[0]);
+    try std.testing.expectEqualStrings("/c", batch[3]);
+    try std.testing.expectEqualStrings("C:\\tools\\kilo.cmd", batch[4]);
 }
 
 test "the documented override wins and a missing override falls through to PATH" {
@@ -91,6 +136,7 @@ test "the documented override wins and a missing override falls through to PATH"
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "override-tool", .data = "" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "fallback-tool", .data = "" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "fallback-tool.exe", .data = "" });
     const dir = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
     const override = try std.fs.path.join(a, &.{ dir, "override-tool" });
 
@@ -102,5 +148,5 @@ test "the documented override wins and a missing override falls through to PATH"
 
     try env.put("DEMO_TOOL", try std.fs.path.join(a, &.{ dir, "absent-tool" }));
     const fallback = (try findForOs(a, std.testing.io, &env, platform.currentOs(), "DEMO_TOOL", "fallback-tool")).?;
-    try std.testing.expect(std.mem.endsWith(u8, fallback, "fallback-tool"));
+    try std.testing.expect(std.mem.indexOf(u8, fallback, "fallback-tool") != null);
 }

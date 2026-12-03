@@ -112,11 +112,13 @@ fn nestedItems(value: std.json.Value, outer: []const u8, inner: []const u8) []co
 /// Keying only by branch, revision and total count made every page read the first page's cache entry, which duplicated the first page up to the 20-page cap.
 fn pageCacheKey(a: std.mem.Allocator, branch_id: []const u8, page: usize, cursor: []const u8, revision: []const u8, count: u64) ![]u8 {
     const cursor_hash = @as(u64, @truncate(std.hash.Wyhash.hash(0, cursor)));
-    return std.fmt.allocPrint(a, "messages-{s}-{d}-{x}-{s}-{d}.json", .{
+    // The revision is an ISO timestamp with `:` characters. Hash it so the cache name is valid on Windows.
+    const revision_hash = @as(u64, @truncate(std.hash.Wyhash.hash(0, revision)));
+    return std.fmt.allocPrint(a, "messages-{s}-{d}-{x}-{x}-{d}.json", .{
         branch_id,
         page,
         cursor_hash,
-        if (revision.len > 0) revision else "none",
+        revision_hash,
         count,
     });
 }
@@ -424,8 +426,12 @@ test "kagi page cache keys separate pages and cursors" {
     const first = try pageCacheKey(a, "branch", 0, "first", "2026-01-01T00:00:00.000000", 10);
     const page_one = try pageCacheKey(a, "branch", 1, "msg_1", "2026-01-01T00:00:00.000000", 10);
     const other_cursor = try pageCacheKey(a, "branch", 1, "msg_2", "2026-01-01T00:00:00.000000", 10);
+    const other_revision = try pageCacheKey(a, "branch", 1, "msg_1", "2026-01-01T00:00:01.000000", 10);
     try std.testing.expect(!std.mem.eql(u8, first, page_one));
     try std.testing.expect(!std.mem.eql(u8, page_one, other_cursor));
+    try std.testing.expect(!std.mem.eql(u8, page_one, other_revision));
+    // Cache names must be valid on Windows: no colon from the ISO timestamp.
+    try std.testing.expect(std.mem.indexOfScalar(u8, page_one, ':') == null);
 }
 
 test "kagi hasMore requires a literal true" {

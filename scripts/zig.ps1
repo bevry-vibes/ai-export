@@ -69,7 +69,8 @@ $zigBin = Join-Path $installDir $zigName
 function Test-ZigInstall {
 	if (-not (Test-Path -LiteralPath $zigBin)) { return $false }
 	try {
-		$installed = (& $zigBin version 2>$null | Select-Object -First 1)
+		# Do not pipe the native call: PowerShell clears $LASTEXITCODE when its output goes through a cmdlet.
+		$installed = & $zigBin version 2>$null
 	} catch {
 		return $false
 	}

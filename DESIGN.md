@@ -34,21 +34,21 @@ Session-store paths and message shapes come from [agent-detect](https://github.c
 | JSON session directories | cline, codewhale |
 | JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
-Adding a store is a table row in `src/lib/readers.zig`. Each row names platform roots (`home`, `data`, `config`) instead of hard-coded home paths, so `XDG_DATA_HOME`/`XDG_CONFIG_HOME` work on Linux and macOS keeps `~/Library/Application Support`. Windows rows stay on the paths agent-detect already documents until runtime validation lands. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
+Adding a store is a table row in `src/lib/readers.zig`. Each row names platform roots (`home`, `data`, `config`, `app_data`) instead of hard-coded home paths, so `XDG_DATA_HOME`/`XDG_CONFIG_HOME` work on Linux, macOS keeps `~/Library/Application Support`, and Windows uses `%USERPROFILE%`, `%APPDATA%`, and `%LOCALAPPDATA%`. Windows store paths and their SQLite schemas were validated on Windows 11 x86_64. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
 
 SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes/agent-detect) and the harnesses' own data roots:
 
 | harness | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| opencode | `~/.local/share/opencode/opencode.db`, then `~/Library/Application Support/opencode/opencode.db` | `$XDG_DATA_HOME/opencode/opencode.db` or `~/.local/share/opencode/opencode.db` | `~/.local/share/opencode/opencode.db` (pending runtime validation) |
-| kilo | `~/.local/share/kilo/kilo.db`, then `~/Library/Application Support/kilo/kilo.db` | `$XDG_DATA_HOME/kilo/kilo.db` or `~/.local/share/kilo/kilo.db` | `~/.local/share/kilo/kilo.db` (pending) |
-| goose | `~/.local/share/goose/sessions/sessions.db` | `$XDG_DATA_HOME/goose/sessions/sessions.db` or `~/.local/share/goose/sessions/sessions.db` | `~/.local/share/goose/sessions/sessions.db` (pending) |
+| opencode | `~/.local/share/opencode/opencode.db`, then `~/Library/Application Support/opencode/opencode.db` | `$XDG_DATA_HOME/opencode/opencode.db` or `~/.local/share/opencode/opencode.db` | `~/.local/share/opencode/opencode.db` |
+| kilo | `~/.local/share/kilo/kilo.db`, then `~/Library/Application Support/kilo/kilo.db` | `$XDG_DATA_HOME/kilo/kilo.db` or `~/.local/share/kilo/kilo.db` | `~/.local/share/kilo/kilo.db` |
+| goose | `~/.local/share/goose/sessions/sessions.db` | `$XDG_DATA_HOME/goose/sessions/sessions.db` or `~/.local/share/goose/sessions/sessions.db` | `%APPDATA%\Block\goose\data\sessions\sessions.db`, then `%APPDATA%\Block\goose\sessions\sessions.db` |
 | zcode | `~/.zcode/cli/db/db.sqlite` | same | same |
-| anythingllm | `~/Library/Application Support/anythingllm-desktop/storage/anythingllm.db` | `$XDG_CONFIG_HOME/anythingllm-desktop/storage/anythingllm.db` or `~/.config/anythingllm-desktop/storage/anythingllm.db` | not read yet |
-| copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | not read yet |
+| anythingllm | `~/Library/Application Support/anythingllm-desktop/storage/anythingllm.db` | `$XDG_CONFIG_HOME/anythingllm-desktop/storage/anythingllm.db` or `~/.config/anythingllm-desktop/storage/anythingllm.db` | `%APPDATA%\anythingllm-desktop\storage\anythingllm.db` |
+| copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | `%APPDATA%\Code\User\globalStorage\github.copilot-chat\session-store.db` |
 | crush | `<project>/.crush/crush.db` | same | same |
 
-File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) stay `$HOME`-relative on macOS and Linux; their Windows locations are deferred with the rest of the Windows runtime audit.
+File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 11.
 
 
 The ZCode SQLite database at `~/.zcode/cli/db/db.sqlite` is authoritative. The legacy rollout JSONL files are not read because the database contains every rollout session and also sessions that have no rollout file. The reader uses the `session`, `message`, and `part` tables and accepts only text parts. Provider keys pass to agent-detect unchanged; agent-detect resolves the raw ZCode provider keys through the `zcode` provider variations.
@@ -74,7 +74,7 @@ Output files live under `~/AI` by default.
 └── ...
 ```
 
-The timestamp is the session's own creation time in UTC, rendered as `yyyy-mm-dd hh-mm`. The short id is a stable hash of the source session id. Titles keep human-readable spaces and punctuation; filesystem-hostile characters become spaces. When a source title is missing, truncated, or generic, the tool asks on-device `fm respond` for a single-line APFS-safe summary of the opening prompt; results are cached in `archives/.title-cache.tsv`.
+The timestamp is the session's own creation time in UTC, rendered as `yyyy-mm-dd hh-mm`. The short id is a stable hash of the source session id. Titles keep human-readable spaces and punctuation; filesystem-hostile characters become spaces. When a source title is missing, truncated, or generic, the tool uses the opening prompt, or asks on-device `fm respond` when it is available, for a single-line filesystem-safe summary; results are cached in `archives/.title-cache.tsv`.
 
 By default an existing Markdown/JSON pair is left alone when the session's `content_hash` still matches the latest store data; missing or changed sessions are written. `--overwrite` (or `--overwrite=yes`) clears the selected harness directories and regenerates every selected session, `--overwrite=changed` is the default, and `--overwrite=no` (or `--no-overwrite`) never modifies an existing pair. `--purge` deletes every generated harness directory and report, including other harnesses; `archives/` and `cache/` are always preserved.
 
@@ -163,7 +163,7 @@ Agent-detect noise is filtered out of archives by default. It matches the fixtur
 
 Run `ai-export noise list` first. It groups matching sessions into **in our export and the harness**, **only in our export**, and **only in our harness**, with space-aligned columns (at least two spaces between columns): `harness  session id  cwd  keyword  N prompts  N responses  command to show session  command to delete session`. The show command is ready to run, e.g. `crush session show <id> --cwd <cwd>` (Crush keeps sessions in project-local stores). It considers both sources by default; pass `--from-harness` and/or `--from-export` to narrow what it reports.
 
-After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order; every harness uses one delete call per session, including Goose: (`opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`, `goose session remove`)); harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available (`trash` on macOS, `gio trash` or `trash` on Linux; Windows falls back to permanent deletion with a warning). Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
+After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order; every harness uses one delete call per session: `opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`); harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Goose is skipped because its CLI asks for an interactive confirmation and has no non-interactive `--yes` flag (aaif-goose/goose#13777). On Windows a resolved `.cmd` or `.bat` shim starts through `cmd.exe`, because `CreateProcess` cannot run batch files. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available (`trash` on macOS, `gio trash` or `trash` on Linux, the Recycle Bin on Windows; permanent deletion after a warning if the Recycle Bin call fails). Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
 
 ## kagi cache
 
@@ -195,7 +195,7 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 
 ### Kagi browser session
 
-`scripts/kagi-session` discovers Chrome, Vivaldi, Firefox, and Safari profiles, reads only the Kagi session cookie (the current `assistant_session` or legacy `kagi_session`), validates it against the Kagi API, and keeps it in memory. macOS, Windows, and Linux are supported; Safari is macOS only. Python 3 is required, plus the `cryptography` package for Chromium-based browsers (Chrome and Vivaldi).
+`scripts/kagi-session` discovers Chrome, Vivaldi, Edge, Firefox, and Safari profiles, reads only the Kagi session cookie (the current `assistant_session` or legacy `kagi_session`), validates it against the Kagi API, and keeps it in memory. macOS, Windows, and Linux are supported; Safari is macOS only and Edge is Windows only. On Windows the helper reads the default HTTPS handler from the registry and tries that browser first. Python 3 is required, plus the `cryptography` package for Chromium-based browsers (Chrome, Vivaldi, and Edge). Chrome and Edge on Windows use app-bound v20 cookie encryption, which this helper does not decrypt; Vivaldi, Firefox, or `KAGI_SESSION` remain the supported routes.
 
 ```sh
 ./scripts/kagi-session

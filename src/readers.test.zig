@@ -69,27 +69,36 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
     try testing.expectEqualStrings("builtin:zai-coding-plan", session.messages[1].provider);
 }
 
-test "store path audit covers macOS and Linux roots" {
+test "store path audit covers macOS, Linux, and Windows roots" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     var env = std.process.Environ.Map.init(a);
     try env.put("HOME", "/home/tester");
+    try env.put("USERPROFILE", "C:\\Users\\Tester");
     try env.put("XDG_DATA_HOME", "/home/tester/data");
     try env.put("XDG_CONFIG_HOME", "/home/tester/config");
+    try env.put("APPDATA", "C:\\Users\\Tester\\AppData\\Roaming");
+    try env.put("LOCALAPPDATA", "C:\\Users\\Tester\\AppData\\Local");
 
     const Expected = struct { harness: []const u8, os: platform.Os, path: []const u8 };
     const expected = [_]Expected{
         .{ .harness = "opencode", .os = .linux, .path = "/home/tester/data/opencode/opencode.db" },
         .{ .harness = "opencode", .os = .macos, .path = "/home/tester/Library/Application Support/opencode/opencode.db" },
+        .{ .harness = "opencode", .os = .windows, .path = "C:/Users/Tester/.local/share/opencode/opencode.db" },
         .{ .harness = "kilo", .os = .linux, .path = "/home/tester/data/kilo/kilo.db" },
+        .{ .harness = "kilo", .os = .windows, .path = "C:/Users/Tester/.local/share/kilo/kilo.db" },
         .{ .harness = "goose", .os = .linux, .path = "/home/tester/data/goose/sessions/sessions.db" },
+        .{ .harness = "goose", .os = .windows, .path = "C:/Users/Tester/AppData/Roaming/Block/goose/data/sessions/sessions.db" },
         .{ .harness = "anythingllm", .os = .linux, .path = "/home/tester/config/anythingllm-desktop/storage/anythingllm.db" },
         .{ .harness = "anythingllm", .os = .macos, .path = "/home/tester/Library/Application Support/anythingllm-desktop/storage/anythingllm.db" },
+        .{ .harness = "anythingllm", .os = .windows, .path = "C:/Users/Tester/AppData/Roaming/anythingllm-desktop/storage/anythingllm.db" },
         .{ .harness = "copilot", .os = .linux, .path = "/home/tester/config/Code/User/globalStorage/github.copilot-chat/session-store.db" },
         .{ .harness = "copilot", .os = .macos, .path = "/home/tester/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db" },
+        .{ .harness = "copilot", .os = .windows, .path = "C:/Users/Tester/AppData/Roaming/Code/User/globalStorage/github.copilot-chat/session-store.db" },
         .{ .harness = "zcode", .os = .linux, .path = "/home/tester/.zcode/cli/db/db.sqlite" },
         .{ .harness = "zcode", .os = .macos, .path = "/home/tester/.zcode/cli/db/db.sqlite" },
+        .{ .harness = "zcode", .os = .windows, .path = "C:/Users/Tester/.zcode/cli/db/db.sqlite" },
     };
 
     for (expected) |want| {
@@ -98,7 +107,8 @@ test "store path audit covers macOS and Linux roots" {
             if (!std.mem.eql(u8, spec.harness, want.harness)) continue;
             for (spec.paths) |path| {
                 const got = try platform.resolveStorePath(a, &env, want.os, path) orelse continue;
-                if (std.mem.eql(u8, got, want.path)) found = true;
+                const normalized = try std.mem.replaceOwned(u8, a, got, "\\", "/");
+                if (std.mem.eql(u8, normalized, want.path)) found = true;
             }
         }
         if (!found) {
@@ -107,9 +117,9 @@ test "store path audit covers macOS and Linux roots" {
         }
     }
 
-    // Every file store row is HOME-relative and therefore resolves on both audited operating systems.
+    // Every file store row is home-relative and therefore resolves on all audited operating systems.
     for (readers.file_specs) |spec| {
-        for ([_]platform.Os{ .linux, .macos }) |os| {
+        for ([_]platform.Os{ .linux, .macos, .windows }) |os| {
             var resolved = false;
             for (spec.paths) |path| {
                 if (try platform.resolveStorePath(a, &env, os, path)) |_| resolved = true;

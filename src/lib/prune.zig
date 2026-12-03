@@ -52,7 +52,10 @@ pub fn opencodeV2Ids(a: std.mem.Allocator, io: std.Io, env: *const std.process.E
             const maybe_db = platform.resolveStorePath(a, env, os, path) catch continue;
             const db = maybe_db orelse continue;
             if (std.Io.Dir.cwd().statFile(io, db, .{})) |_| {} else |_| continue;
-            const bytes = captureLines(a, io, &.{ sqlite, "-batch", "-noheader", db, "SELECT id FROM session_v2;" }) catch return null;
+            // OpenCode may hold the store while a session runs. Wait for the lock, then retry once if the CLI still fails.
+            const sql = "PRAGMA busy_timeout=5000; SELECT id FROM session_v2;";
+            const bytes = captureLines(a, io, &.{ sqlite, "-batch", "-noheader", db, sql }) catch
+                captureLines(a, io, &.{ sqlite, "-batch", "-noheader", db, sql }) catch return null;
             var ids = std.StringHashMap(void).init(a);
             var lines = std.mem.splitScalar(u8, bytes, '\n');
             while (lines.next()) |line| {
@@ -114,14 +117,21 @@ pub fn inspectDir(session: model.Session) []const u8 {
     return session.cwd;
 }
 
+/// A read-only command that displays a local file, for the list output.
+/// Windows uses `type`; macOS and Linux use `cat`.
+pub fn showPathCommand(a: std.mem.Allocator, path: []const u8) ![]const u8 {
+    const reader = if (platform.currentOs() == .windows) "type" else "cat";
+    return std.fmt.allocPrint(a, "{s} \"{s}\"", .{ reader, path });
+}
+
 /// A read-only command that displays the session, for the list output.
 pub fn showCommand(a: std.mem.Allocator, session: model.Session, cwd: []const u8) ![]const u8 {
     const id = session.id;
     if (std.mem.eql(u8, session.harness, "opencode")) return std.fmt.allocPrint(a, "opencode api GET /api/session/{s}", .{id});
     if (std.mem.eql(u8, session.harness, "kilo")) return std.fmt.allocPrint(a, "kilo export {s}", .{id});
-    if (std.mem.eql(u8, session.harness, "crush")) return std.fmt.allocPrint(a, "crush session show {s} --cwd {s}", .{ id, cwd });
+    if (std.mem.eql(u8, session.harness, "crush")) return std.fmt.allocPrint(a, "crush session show {s} --cwd \"{s}\"", .{ id, cwd });
     for (readers.file_specs) |spec| {
-        if (std.mem.eql(u8, spec.harness, session.harness)) return std.fmt.allocPrint(a, "cat {s}", .{session.source_path});
+        if (std.mem.eql(u8, spec.harness, session.harness)) return showPathCommand(a, session.source_path);
     }
     return std.fmt.allocPrint(a, "# no show API for {s}", .{session.harness});
 }
@@ -131,11 +141,12 @@ pub fn apiCommand(a: std.mem.Allocator, harness: []const u8, id: []const u8, cwd
     const with_cwd = std.mem.eql(u8, harness, "crush") and cwd.len > 0;
     var count: usize = 4;
     if (std.mem.eql(u8, harness, "codex")) count = 3;
-    if (std.mem.eql(u8, harness, "cline") or std.mem.eql(u8, harness, "goose")) count = 5;
+    if (std.mem.eql(u8, harness, "cline")) count = 5;
     if (std.mem.eql(u8, harness, "crush") and with_cwd) count = 6;
+    // Goose asks for confirmation with a terminal prompt and has no non-interactive `--yes` flag (aaif-goose/goose#13777), so a spawned delete always fails with "not connected". Never guess a direct-store delete.
     if (!(std.mem.eql(u8, harness, "opencode") or std.mem.eql(u8, harness, "kilo") or
         std.mem.eql(u8, harness, "codex") or std.mem.eql(u8, harness, "cline") or
-        std.mem.eql(u8, harness, "goose") or std.mem.eql(u8, harness, "crush"))) return null;
+        std.mem.eql(u8, harness, "crush"))) return null;
     const argv = a.alloc([]const u8, count) catch return null;
     if (std.mem.eql(u8, harness, "opencode")) {
         argv[0] = "opencode";
@@ -155,12 +166,6 @@ pub fn apiCommand(a: std.mem.Allocator, harness: []const u8, id: []const u8, cwd
         argv[0] = "cline";
         argv[1] = "history";
         argv[2] = "delete";
-        argv[3] = "--session-id";
-        argv[4] = id;
-    } else if (std.mem.eql(u8, harness, "goose")) {
-        argv[0] = "goose";
-        argv[1] = "session";
-        argv[2] = "remove";
         argv[3] = "--session-id";
         argv[4] = id;
     } else if (std.mem.eql(u8, harness, "crush")) {
@@ -187,36 +192,6 @@ pub fn deleteCommand(a: std.mem.Allocator, session: model.Session, cwd: []const 
     return out.toOwnedSlice(a);
 }
 
-fn runApiConfirm(io: std.Io, argv: []const []const u8, input: []const u8) !void {
-    var child = std.process.spawn(io, .{ .argv = argv, .stdin = .pipe, .stdout = .ignore, .stderr = .pipe }) catch |err| switch (err) {
-        error.FileNotFound => return error.ApiUnavailable,
-        else => return error.ApiFailed,
-    };
-    child.stdin.?.writeStreamingAll(io, input) catch {};
-    child.stdin.?.close(io);
-    var errors: std.ArrayList(u8) = .empty;
-    var buf: [4096]u8 = undefined;
-    var reader = child.stderr.?.reader(io, &buf);
-    while (true) {
-        var chunk: [4096]u8 = undefined;
-        const n = reader.interface.readSliceShort(&chunk) catch break;
-        if (n == 0) break;
-        errors.appendSlice(std.heap.page_allocator, chunk[0..n]) catch {};
-    }
-    const term = child.wait(io) catch return error.ApiFailed;
-    switch (term) {
-        .exited => |code| if (code == 0) return,
-        else => {},
-    }
-    const detail = switch (term) {
-        .exited => |code| std.fmt.allocPrint(std.heap.page_allocator, "goose delete exit code: {d}\n", .{code}) catch "goose delete failed\n",
-        else => "goose delete terminated\n",
-    };
-    std.Io.File.stderr().writeStreamingAll(io, detail) catch {};
-    std.Io.File.stderr().writeStreamingAll(io, errors.items) catch {};
-    return error.ApiFailed;
-}
-
 /// Delete one session through its harness CLI/API. No direct DB writes.
 pub fn remove(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, candidate: Candidate) !void {
     const cwd = projectDir(candidate.session.source_path);
@@ -227,10 +202,8 @@ pub fn remove(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.
         resolved[0] = exe;
         argv = resolved;
     }
-    if (std.mem.eql(u8, candidate.session.harness, "goose")) {
-        return runApiConfirm(io, argv, "y\n");
-    }
-    return runApi(io, argv);
+    const wrapped = try tool.commandArgv(a, env, argv[0], argv[1..]);
+    return runApi(io, wrapped);
 }
 
 pub const ExportEntry = struct {

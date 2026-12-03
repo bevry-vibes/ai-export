@@ -2,10 +2,11 @@
 """Find a valid Kagi session token in a local browser.
 
 Maintainer helper for `ai-export archive --kagi`. It discovers Chrome, Vivaldi,
-Firefox, and Safari profiles, reads only the Kagi session cookie
+Edge, Firefox, and Safari profiles, reads only the Kagi session cookie
 (`assistant_session`, or the legacy `kagi_session`), validates it against the
-Kagi API, and keeps it in memory. See `secrets.md` for the project's
-single-token browser-session override.
+Kagi API, and keeps it in memory. On Windows it prefers the default browser
+registered for HTTPS links. See `secrets.md` for the project's single-token
+browser-session override.
 
 Usage:
     ./scripts/kagi-session
@@ -14,7 +15,7 @@ Usage:
 Options:
     --print              Write the token to stdout. Refused for a terminal.
     --no-validate        Skip the Kagi API check (may pick an expired cookie).
-    --browser=NAME       Narrow to chrome, vivaldi, firefox, or safari.
+    --browser=NAME       Narrow to chrome, vivaldi, edge, firefox, or safari.
 """
 
 from __future__ import annotations
@@ -68,7 +69,16 @@ CHROMIUM_BROWSERS = {
         "mac_service": ("Vivaldi Safe Storage", "Vivaldi"),
         "linux_apps": ("vivaldi", "vivaldi-bin"),
     },
+    # The Edge profile path is verified on Windows. Other platform paths are omitted because they are not verified.
+    "edge": {
+        "label": "Edge",
+        "paths": {
+            "Windows": "%LOCALAPPDATA%/Microsoft/Edge/User Data",
+        },
+    },
 }
+
+DEFAULT_BROWSER_ORDER = ("chrome", "vivaldi", "edge", "firefox", "safari")
 
 FIREFOX_PATHS = {
     "Darwin": ("~/Library/Application Support/Firefox/Profiles",),
@@ -94,6 +104,39 @@ COOKIE_SQL = (
 
 def normalize(path: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(path)))
+
+
+def windows_default_browser() -> str | None:
+    """Map the HTTPS handler in the user's registry to a browser we can read."""
+    if SYSTEM != "Windows":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    key_path = r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+            prog_id, _ = winreg.QueryValueEx(key, "ProgId")
+    except OSError:
+        return None
+    value = str(prog_id).lower()
+    if value.startswith(("msedge", "microsoftedge")):
+        return "edge"
+    if value.startswith(("chromehtml", "chromiumhtml")):
+        return "chrome"
+    if value.startswith("vivaldi"):
+        return "vivaldi"
+    if value.startswith("firefoxurl"):
+        return "firefox"
+    return None
+
+
+def default_browser() -> str | None:
+    # Only Windows default detection is verified here; other platforms keep the fixed candidate order.
+    if SYSTEM == "Windows":
+        return windows_default_browser()
+    return None
 
 
 def key_from_password(password: bytes) -> bytes:
@@ -218,9 +261,11 @@ def decrypt_windows(encrypted: bytes, host_key: str, key: bytes | None, db_versi
 
 def chromium_key(browser: dict, base: Path) -> bytes | None:
     if SYSTEM == "Darwin":
-        return macos_key(*browser["mac_service"])
+        service = browser.get("mac_service")
+        return macos_key(*service) if service else None
     if SYSTEM == "Linux":
-        return linux_key(browser["linux_apps"])
+        apps = browser.get("linux_apps")
+        return linux_key(apps) if apps else None
     if SYSTEM == "Windows":
         return windows_key(base)
     return None
@@ -386,21 +431,28 @@ def validate(token: str) -> bool:
 
 
 def candidates(selected: str | None):
-    if selected in (None, "chrome"):
-        yield from chromium_candidates("chrome")
-    if selected in (None, "vivaldi"):
-        yield from chromium_candidates("vivaldi")
-    if selected in (None, "firefox"):
-        yield from firefox_candidates()
-    if selected in (None, "safari"):
-        yield from safari_candidates()
+    if selected is not None:
+        order = (selected,)
+    else:
+        order = list(DEFAULT_BROWSER_ORDER)
+        preferred = default_browser()
+        if preferred in order:
+            order.remove(preferred)
+            order.insert(0, preferred)
+    for browser in order:
+        if browser in ("chrome", "vivaldi", "edge"):
+            yield from chromium_candidates(browser)
+        elif browser == "firefox":
+            yield from firefox_candidates()
+        elif browser == "safari":
+            yield from safari_candidates()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--print", action="store_true", dest="print_token", help="write the token to stdout")
     parser.add_argument("--no-validate", action="store_true", help="skip the Kagi API check")
-    parser.add_argument("--browser", choices=("chrome", "vivaldi", "firefox", "safari"), help="only inspect one browser")
+    parser.add_argument("--browser", choices=("chrome", "vivaldi", "edge", "firefox", "safari"), help="only inspect one browser")
     args = parser.parse_args()
 
     if args.print_token and sys.stdout.isatty():
@@ -416,7 +468,7 @@ def main() -> int:
             print(f"found valid Kagi session in {browser} ({name})")
         return 0
 
-    if not HAVE_CRYPTO and args.browser in (None, "chrome", "vivaldi"):
+    if not HAVE_CRYPTO and args.browser in (None, "chrome", "vivaldi", "edge"):
         print(
             "Chromium cookie decryption needs the Python cryptography package: "
             "python3 -m pip install cryptography",
@@ -426,7 +478,7 @@ def main() -> int:
         print(warning, file=sys.stderr)
     print(
         "no valid Kagi session cookie found. Sign in to https://assistant.kagi.com "
-        "in Chrome, Vivaldi, Firefox, or Safari, or set KAGI_SESSION yourself.",
+        "in Chrome, Vivaldi, Edge, Firefox, or Safari, or set KAGI_SESSION yourself.",
         file=sys.stderr,
     )
     return 1

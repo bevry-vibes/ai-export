@@ -311,6 +311,7 @@ test "available is false without a Title provider and true for the LiteRT fallba
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "litert-lm", .data = "" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "litert-lm.exe", .data = "" });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "title.litertlm", .data = "" });
     const dir = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
     try env.put("PATH", dir);

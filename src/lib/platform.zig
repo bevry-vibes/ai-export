@@ -154,6 +154,7 @@ pub fn pathEqual(a: std.mem.Allocator, os: Os, left: []const u8, right: []const 
 }
 
 /// Default executable suffix handling. The caller only uses this when a bare command name has to be resolved through PATH.
+/// Windows tries native `.exe`/`.com` images before batch shims. An extensionless npm shim is a shell script that `CreateProcess` cannot run, so it is not a candidate.
 pub fn executableNames(a: std.mem.Allocator, os: Os, name: []const u8) ![]const []const u8 {
     if (os != .windows) {
         const names = try a.alloc([]const u8, 1);
@@ -165,11 +166,10 @@ pub fn executableNames(a: std.mem.Allocator, os: Os, name: []const u8) ![]const 
         names[0] = name;
         return names;
     }
-    const suffixes = [_][]const u8{ ".exe", ".cmd", ".bat", ".com" };
-    const names = try a.alloc([]const u8, suffixes.len + 1);
-    names[0] = name;
+    const suffixes = [_][]const u8{ ".exe", ".com", ".cmd", ".bat" };
+    const names = try a.alloc([]const u8, suffixes.len);
     for (suffixes, 0..) |suffix, i| {
-        names[i + 1] = try std.mem.concat(a, u8, &.{ name, suffix });
+        names[i] = try std.mem.concat(a, u8, &.{ name, suffix });
     }
     return names;
 }

@@ -12,6 +12,7 @@ const model = @import("lib/model.zig");
 const normalize = @import("lib/normalize.zig");
 const dedupe = @import("lib/dedupe.zig");
 const noise = @import("lib/noise.zig");
+const platform = @import("lib/platform.zig");
 const prune = @import("lib/prune.zig");
 const title = @import("lib/title.zig");
 const redact = @import("lib/redact.zig");
@@ -53,6 +54,10 @@ test "noise matches the normalized first user message" {
     const messages = try a.alloc(model.Message, 1);
     messages[0] = .{ .role = "user", .content = "Run AGENT-DETECT-DEV FIXTURES CAPTURE in the current working directory" };
     try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "Run agent-detect.exe fixtures capture in the current working directory" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "Run agent-detect-dev.exe fixtures capture in the current working directory" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
 }
 
 test "noise ignores a prompt that is not the first message" {
@@ -88,11 +93,13 @@ test "list show commands and harness cwd" {
     const crush = testSession("crush", &.{});
     const cwd = prune.inspectDir(crush);
     try testing.expectEqualStrings("/tmp/project", cwd);
-    try testing.expectEqualStrings("crush session show ses_test --cwd /tmp/project", try prune.showCommand(a, crush, cwd));
+    try testing.expectEqualStrings("crush session show ses_test --cwd \"/tmp/project\"", try prune.showCommand(a, crush, cwd));
     const opencode = testSession("opencode", &.{});
     try testing.expectEqualStrings("opencode api GET /api/session/ses_test", try prune.showCommand(a, opencode, ""));
     const cline = testSession("cline", &.{});
-    try testing.expectEqualStrings("cat /tmp/project/.crush/crush.db#ses_test", try prune.showCommand(a, cline, ""));
+    const reader = if (platform.currentOs() == .windows) "type" else "cat";
+    const expected = try std.fmt.allocPrint(a, "{s} \"/tmp/project/.crush/crush.db#ses_test\"", .{reader});
+    try testing.expectEqualStrings(expected, try prune.showCommand(a, cline, ""));
 }
 
 test "delete uses harness APIs only and ignores unsupported harnesses" {
@@ -109,15 +116,11 @@ test "delete uses harness APIs only and ignores unsupported harnesses" {
     try testing.expectEqualStrings("/tmp/project", cr[5]);
     try testing.expectEqual(@as(?[]const []const u8, null), prune.apiCommand(a, "claude", "ses_test", ""));
 }
-test "goose removes one session per API call" {
+test "goose removal is skipped because its CLI needs an interactive terminal" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const argv = prune.apiCommand(a, "goose", "abc-1", "") orelse unreachable;
-    try testing.expectEqual(@as(usize, 5), argv.len);
-    try testing.expectEqualStrings("remove", argv[2]);
-    try testing.expectEqualStrings("--session-id", argv[3]);
-    try testing.expectEqualStrings("abc-1", argv[4]);
+    try testing.expectEqual(@as(?[]const []const u8, null), prune.apiCommand(a, "goose", "abc-1", ""));
 }
 
 test "slug collapses punctuation and caps length" {
