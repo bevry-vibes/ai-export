@@ -12,6 +12,7 @@ Status: in progress — Linux and macOS paths, tool lookup, zip handling, cleanu
 - [x] Harness path audit for Linux and macOS, with per-OS rows and a fixture-style test per store.
 - [x] External tool lookup (`AGENT_DETECT`, `GITLEAKS`, `DESERTANT`, `sqlite3`, `fm`, `curl`, harness CLIs) with PATH and Windows suffix handling.
 - [x] Desert Ant Title absence now warns once and falls back to untitled headings; redaction still fails closed.
+- [x] Linux/Windows titles use the official Title LiteRT bundle through `litert-lm`; macOS keeps the native Desert Ant CLI. Model and executable are opt-in, with env overrides and clear missing-tool behavior.
 - [x] Zip import uses Zig's `std.zip`; no `unzip` dependency.
 - [x] Cleanup uses `trash` (macOS), `gio trash`/`trash` (Linux), and a warned permanent fallback on Windows; Goose deletes one session per API call with no POSIX shell.
 - [x] Windows console code page set at startup; Windows binaries cross-compile.
@@ -35,11 +36,11 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 | `sqlite3` CLI | yes | yes | install separately |
 | `gitleaks` | yes | yes | install separately |
 | Desert Ant Redact CLI | documented Apple silicon | yes | no documented native CLI |
-| Desert Ant Title | Apple silicon only | no | no |
+| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm` (pending runtime validation) |
 | `fm` title generation | Apple silicon | no | no |
-| `unzip` for archives | yes | yes | not standard |
-| Trash integration | `/usr/bin/trash` | fallback delete | fallback delete |
-| Goose batch delete | POSIX shell and script | POSIX shell and script | not supported |
+| `unzip` for archives | not needed | not needed | not needed |
+| Trash integration | `trash` | `gio trash` or `trash` | permanent delete with warning (pending recycle bin) |
+| Goose batch delete | one call per session | one call per session | one call per session |
 
 ## Goals
 
@@ -51,7 +52,7 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 
 ## Non-goals
 
-- Add a native Desert Ant Title replacement on Linux or Windows. The plan records the fallback and leaves the model choice open.
+- Write a Title model replacement. Linux and Windows use Desert Ant's own portable LiteRT Title bundle through `litert-lm`; the weights are not bundled.
 - Add code signing, notarisation, or the release pipeline. A separate plan covers those.
 - Change the transcript format or redaction categories.
 

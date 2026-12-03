@@ -41,10 +41,22 @@ The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not
 | feature | macOS | Linux | Windows | tools and fallbacks |
 | --- | --- | --- | --- | --- |
 | archive export | yes | yes | built | `sqlite3` for SQLite stores; missing `sqlite3` skips those stores with a warning |
-| session transcript | yes | yes | built | `agent-detect`; `gitleaks` + Desert Ant Redact for safety; Desert Ant Title optional (`--no-titles`, automatic warning fallback) |
+| session transcript | yes | yes | built | `agent-detect`; `gitleaks` + Desert Ant Redact for safety; Desert Ant Title on macOS, or the LiteRT Title model on Linux/Windows (see below) |
 | zip archive import | yes | yes | built | none — uses Zig's zip reader |
 | noise delete | yes | yes | built | each harness CLI/API; harnesses without a delete API are skipped |
 | export cleanup | yes | yes | built | `trash` on macOS, `gio trash`/`trash` on Linux; Windows falls back to permanent delete after a warning |
+
+**Titles on Linux and Windows.** The official `desertant` CLI only exposes Title on Apple silicon. The same model ships as a portable LiteRT bundle, so `ai-export` can use it through the [LiteRT-LM CLI](https://developers.google.com/edge/litert-lm/cli):
+
+```sh
+uv tool install litert-lm
+models="${XDG_DATA_HOME:-$HOME/.local/share}/ai-export/models"
+mkdir -p "$models"
+curl -fL -o "$models/title.litertlm" \
+  "https://huggingface.co/desert-ant-labs/title/resolve/main/litert/title.litertlm?download=true"
+```
+
+The model is 348 MB, plus about 340 MB of LiteRT cache on first use, and is covered by the [Desert Ant Labs Source-Available License](https://license.desertant.com/). `ai-export` finds `litert-lm` on `PATH` and the model at that path automatically. Override them with `LITERT_LM` and `AI_EXPORT_TITLE_MODEL`.
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
