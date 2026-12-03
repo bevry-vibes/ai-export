@@ -645,7 +645,7 @@ Scanned the Desert Ant docs, model cards, and issues. The last gap was external:
 - **Redact model:** 24.5MB `int8` LiteRT `.tflite`; the model card lists Windows. The repo includes `redact.tflite`, `tokenizer.json`, `config.json`, and `labels.json`.
 - **Released CLI:** macOS and Linux only.
 - **Windows CLI:** [Desert-Ant-Labs/desert-ant-cli#10](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/10) adds Windows x64 support, `install.ps1`, and DLL packaging. It merged on 2026-12-03; release 0.8.0 predates the merge.
-- **Windows CLI status:** The Windows package job passes. The verify job still fails the smoke test without ffmpeg. Redact works without ffmpeg.
+- **Windows CLI status:** The Windows package job passes, and all checks, including `verify / windows-x86_64`, passed before the merge.
 - **Windows requirements:** Microsoft Visual C++ Redistributable. The CLI caches models under `%TEMP%\desert-ant-models`.
 - **Title:** The Windows CLI does not support Title. The `litert-lm` Title path remains necessary.
 - **Node:** The native Node package has no Windows build. The browser build uses LiteRT.js and is not a plain Node path.
