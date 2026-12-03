@@ -740,6 +740,6 @@ okay, do them as the same pr if it is helpful
 On 2026-12-03, [Desert-Ant-Labs/desert-ant-cli#10](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/10) merged into `main`. Release 0.8.0 predates the merge, so the next release carries `desertant-windows-x86_64.zip`.
 
 - `ai-export` needs no code change. It already prefers the Desert Ant CLI and falls back to the LiteRT bridge when the installed CLI lacks Redact.
-- Desert-Ant-Labs/desert-ant-core#264 was rebased onto upstream `main` after 6.0.1. The rebase carried the new `backend` parameter into `dal_title_open`; Linux and Windows now pass `"cpu"` like Android. The pull request is mergeable.
-- Desert-Ant-Labs/desert-ant-cli#14 was rebased onto `main` instead of the stale `feature/windows` branch. Its core pin and `CORE_REF` point at `balupton/desert-ant-core` commit `0424f385` until core #264 releases, so it stays a draft and its CI cannot pass yet.
+- Desert-Ant-Labs/desert-ant-core#264 was rebased onto upstream `main` after 6.0.1. The rebase carried the new `backend` parameter into `dal_title_open`; Linux and Windows now pass `"cpu"` like Android. It also fixes the SDK prompt spacing, so the model returns a card instead of echoing the passage. The pull request is mergeable.
+- Desert-Ant-Labs/desert-ant-cli#14 was rebased onto `main` instead of the stale `feature/windows` branch. Its core pin and `CORE_REF` point at `balupton/desert-ant-core` commit `078dad5` until core #264 releases, so it stays a draft and its CI cannot pass yet.
 - Issues #12 and #13 now record the merge. #13 remains open only for the released Windows build.
