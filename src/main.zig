@@ -17,12 +17,15 @@ const dedupe = @import("lib/dedupe.zig");
 const kagi = @import("lib/kagi.zig");
 const noise = @import("lib/noise.zig");
 const prune = @import("lib/prune.zig");
+const session_mod = @import("lib/session.zig");
+const identity = @import("lib/identity.zig");
 
 pub const usage =
     \\ai-export — export harness chats to Markdown and JSON files
     \\
     \\usage:
     \\  ai-export [options]
+    \\  ai-export session         print one session transcript to stdout
     \\  ai-export noise list       list agent-detect noise sessions in harness stores
     \\  ai-export noise delete     delete those noise sessions from the harnesses
     \\
@@ -591,6 +594,16 @@ fn mainInner(init: std.process.Init) !u8 {
     _ = args.skip();
     var positional: std.ArrayList([]const u8) = .empty;
     while (args.next()) |arg| try positional.append(a, arg);
+    if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "session")) {
+        const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
+            writeErr(io, "HOME is not set\n");
+            return 1;
+        };
+        const outcome = try session_mod.run(a, io, home, env, positional.items[1..]);
+        if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
+        if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
+        return outcome.exit;
+    }
     if (positional.items.len > 0 and std.mem.eql(u8, positional.items[0], "noise")) {
         const home = env.get("HOME") orelse env.get("USERPROFILE") orelse {
             writeErr(io, "HOME is not set\n");
@@ -660,10 +673,10 @@ fn mainInner(init: std.process.Init) !u8 {
     var stats = readers.Stats{};
     progress.phase = "file-stores";
     try progress.write();
-    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, &progress);
+    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, null, &progress);
     progress.phase = "sql-stores";
     try progress.write();
-    readers.collectSqlSessions(a, io, home, &sessions, &stats, only, &progress) catch |err| {
+    readers.collectSqlSessions(a, io, home, &sessions, &stats, only, null, &progress) catch |err| {
         if (err == error.SqliteUnavailable) {
             writeErr(io, "sqlite3 is not installed — database-backed harnesses were skipped\n");
         } else {
@@ -806,7 +819,17 @@ fn mainInner(init: std.process.Init) !u8 {
         if (session.quarantined) quarantined += 1 else if (session.link_to.len > 0) linked += 1;
     }
 
-    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge);
+    var identities = identity.Resolver.init(a, io, home, env);
+    if (!dry_run) {
+        identities.probe() catch |err| switch (err) {
+            error.AgentDetectUnavailable => {
+                writeErr(io, "agent-detect is required to resolve provider/model ids; install it or set AGENT_DETECT\n");
+                return 1;
+            },
+            else => return err,
+        };
+    }
+    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, identities.agentResolver());
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;
@@ -825,8 +848,8 @@ fn mainInner(init: std.process.Init) !u8 {
     try progress.write();
 
     const summary = try std.fmt.allocPrint(a,
-        "scanned: {d} sessions · noise filtered: {d} · titled: {d} · quarantined: {d} · linked: {d} · exported: {d} · skipped: {d} · failed: {d} · attachments: {d} · collapsed: {d} · merged: {d} · cross-harness duplicates: {d} · conflicts: {d}\noutput: {s}\n",
-        .{ stats.scanned, noise_filtered, titled, quarantined, linked, if (writer) |w| w.written else 0, stats.skipped, stats.failed, if (writer) |w| w.attachment_count else 0, report.collapsed, report.merged, report.duplicates.len, report.conflicts.len, output },
+        "scanned: {d} sessions · noise filtered: {d} · titled: {d} · quarantined: {d} · linked: {d} · exported: {d} · skipped: {d} · failed: {d} · attachments: {d} · collapsed: {d} · merged: {d} · cross-harness duplicates: {d} · conflicts: {d} · unresolved identities: {d}\noutput: {s}\n",
+        .{ stats.scanned, noise_filtered, titled, quarantined, linked, if (writer) |w| w.written else 0, stats.skipped, stats.failed, if (writer) |w| w.attachment_count else 0, report.collapsed, report.merged, report.duplicates.len, report.conflicts.len, identities.unresolved, output },
     );
     writeOut(io, summary);
     return 0;

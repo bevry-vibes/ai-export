@@ -62,8 +62,8 @@ pub fn collect(a: std.mem.Allocator, io: std.Io, home: []const u8, only: []const
     var sessions: std.ArrayList(model.Session) = .empty;
     errdefer sessions.deinit(a);
     var stats = readers.Stats{};
-    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, null);
-    if (include_sql) try readers.collectSqlSessions(a, io, home, &sessions, &stats, only, null);
+    try readers.collectFileSessions(a, io, home, &sessions, &stats, only, null, null);
+    if (include_sql) try readers.collectSqlSessions(a, io, home, &sessions, &stats, only, null, null);
 
     var out: std.ArrayList(Candidate) = .empty;
     errdefer out.deinit(a);

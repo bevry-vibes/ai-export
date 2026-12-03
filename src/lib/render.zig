@@ -8,8 +8,178 @@
 
 const std = @import("std");
 const model = @import("model.zig");
+const cache_mod = @import("cache.zig");
 
 const Session = model.Session;
+
+pub const AgentResolver = struct {
+    ctx: *anyopaque,
+    resolve_fn: *const fn (ctx: *anyopaque, harness: []const u8, provider: []const u8, model: []const u8) anyerror!?[]const u8,
+    note_unresolved_fn: *const fn (ctx: *anyopaque) void,
+
+    pub fn resolve(self: AgentResolver, harness: []const u8, provider: []const u8, model_name: []const u8) !?[]const u8 {
+        return self.resolve_fn(self.ctx, harness, provider, model_name);
+    }
+
+    pub fn noteUnresolved(self: AgentResolver) void {
+        self.note_unresolved_fn(self.ctx);
+    }
+};
+
+pub const BodyFilter = struct {
+    ctx: *anyopaque,
+    filter_fn: *const fn (ctx: *anyopaque, text: []const u8) anyerror![]const u8,
+
+    pub fn apply(self: BodyFilter, text: []const u8) ![]const u8 {
+        return self.filter_fn(self.ctx, text);
+    }
+};
+
+pub const TitleFilter = struct {
+    ctx: *anyopaque,
+    filter_fn: *const fn (ctx: *anyopaque, harness: []const u8, session: []const u8, message: []const u8, text: []const u8) anyerror!?[]const u8,
+
+    pub fn apply(self: TitleFilter, harness: []const u8, session: []const u8, message: []const u8, text: []const u8) !?[]const u8 {
+        return self.filter_fn(self.ctx, harness, session, message, text);
+    }
+};
+
+pub const Options = struct {
+    prompts_only: bool = false,
+    /// Fail instead of writing `unknown` when an identity cannot be resolved.
+    strict: bool = false,
+    agent: ?AgentResolver = null,
+    /// Applied to message bodies only, so headings and ids stay intact.
+    body: ?BodyFilter = null,
+    /// Short heading text generated from the (already filtered) body.
+    title: ?TitleFilter = null,
+    /// Messages excluded before rendering, from a plan's local cache.
+    pruned: ?*const cache_mod.Cache = null,
+};
+
+fn isPruned(options: Options, session: Session, message: model.Message) bool {
+    const cache = options.pruned orelse return false;
+    if (message.id.len == 0) return false;
+    return cache.containsPrune(session.harness, session.id, message.id);
+}
+
+fn pairOf(provider: []const u8, model_name: []const u8) model.ModelPair {
+    return .{ .provider = provider, .model = model_name };
+}
+
+fn resolveAgent(session: Session, pair: model.ModelPair, options: Options) !?[]const u8 {
+    const resolver = options.agent orelse {
+        if (options.strict) return error.IdentityUnresolved;
+        return null;
+    };
+    if (pair.provider.len == 0 or pair.model.len == 0) {
+        resolver.noteUnresolved();
+        if (options.strict) return error.IdentityUnresolved;
+        return null;
+    }
+    const id = try resolver.resolve(session.harness, pair.provider, pair.model);
+    if (id == null and options.strict) return error.IdentityUnresolved;
+    return id;
+}
+
+fn appendSeparator(a: std.mem.Allocator, out: *std.ArrayList(u8), first: *bool) !void {
+    if (!first.*) try out.appendSlice(a, "---\n\n");
+    first.* = false;
+}
+
+fn appendJsonString(a: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
+    const encoded = try std.json.Stringify.valueAlloc(a, value, .{});
+    try out.appendSlice(a, encoded);
+}
+
+fn appendMetadata(a: std.mem.Allocator, out: *std.ArrayList(u8), id_key: []const u8, id_value: []const u8, session: Session, message: model.Message) !void {
+    try out.appendSlice(a, "``` json\n{ \"");
+    try out.appendSlice(a, id_key);
+    try out.appendSlice(a, "\": ");
+    try appendJsonString(a, out, id_value);
+    try out.appendSlice(a, ", \"session\": ");
+    try appendJsonString(a, out, session.id);
+    if (message.id.len > 0) {
+        try out.appendSlice(a, ", \"message\": ");
+        try appendJsonString(a, out, message.id);
+    }
+    try out.appendSlice(a, " }\n```\n\n");
+}
+
+fn appendHeading(a: std.mem.Allocator, out: *std.ArrayList(u8), kind: []const u8, title: ?[]const u8) !void {
+    try out.appendSlice(a, "# ");
+    try out.appendSlice(a, kind);
+    if (title) |value| {
+        if (value.len > 0) {
+            try out.appendSlice(a, ": ");
+            try out.appendSlice(a, value);
+        }
+    }
+    try out.appendSlice(a, "\n\n");
+}
+
+fn appendBody(a: std.mem.Allocator, out: *std.ArrayList(u8), content: []const u8) !void {
+    try out.appendSlice(a, content);
+    if (content.len == 0 or content[content.len - 1] != '\n') try out.append(a, '\n');
+    try out.append(a, '\n');
+}
+
+fn filteredBody(options: Options, content: []const u8) ![]const u8 {
+    return if (options.body) |filter| try filter.apply(content) else content;
+}
+
+/// The one transcript template: the `# prompt`, `# response` or `# summary`
+/// heading, then a JSON metadata block with the harness/agent, session and
+/// optional message ids. Entries after the first are separated by `---`.
+pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    var first = true;
+
+    if (session.link_to.len > 0) {
+        try out.appendSlice(a, "> Original: ");
+        try out.appendSlice(a, session.link_to);
+        try out.appendSlice(a, "\n\n");
+    }
+    for (session.messages) |message| {
+        if (isPruned(options, session, message)) continue;
+        if (message.kind == .summary) {
+            if (options.prompts_only) continue;
+            const pair = if (message.provider.len > 0 or message.model.len > 0)
+                pairOf(message.provider, message.model)
+            else
+                pairOf(session.provider, session.model);
+            const agent = try resolveAgent(session, pair, options);
+            const body = try filteredBody(options, message.content);
+            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+            try appendSeparator(a, &out, &first);
+            try appendHeading(a, &out, "summary", title);
+            try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
+            try appendBody(a, &out, body);
+        } else if (std.mem.eql(u8, message.role, "user")) {
+            const body = try filteredBody(options, message.content);
+            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+            try appendSeparator(a, &out, &first);
+            try appendHeading(a, &out, "prompt", title);
+            try appendMetadata(a, &out, "harness", session.harness, session, message);
+            try appendBody(a, &out, body);
+        } else if (std.mem.eql(u8, message.role, "assistant")) {
+            if (options.prompts_only) continue;
+            const pair = if (message.provider.len > 0 or message.model.len > 0)
+                pairOf(message.provider, message.model)
+            else
+                pairOf(session.provider, session.model);
+            const agent = try resolveAgent(session, pair, options);
+            const body = try filteredBody(options, message.content);
+            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+            try appendSeparator(a, &out, &first);
+            try appendHeading(a, &out, "response", title);
+            try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
+            try appendBody(a, &out, body);
+        }
+    }
+    return out.toOwnedSlice(a);
+}
 
 pub fn sessionStem(a: std.mem.Allocator, session: Session) ![]const u8 {
     const title = try model.humanTitle(a, session.title);
@@ -21,12 +191,13 @@ pub const Writer = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     output: []const u8,
+    agent: ?AgentResolver = null,
     written: usize = 0,
     attachment_count: usize = 0,
 
-    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool) !Writer {
+    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, agent: ?AgentResolver) !Writer {
         try std.Io.Dir.cwd().createDirPath(io, output);
-        var self = Writer{ .allocator = a, .io = io, .output = output };
+        var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent };
         if (purge) try self.clean();
         return self;
     }
@@ -66,34 +237,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session) ![]u8 {
-        var out: std.ArrayList(u8) = .empty;
-        errdefer out.deinit(self.allocator);
-        const a = self.allocator;
-        if (session.link_to.len > 0) {
-            try out.appendSlice(a, "> Original: ");
-            try out.appendSlice(a, session.link_to);
-            try out.appendSlice(a, "\n\n");
-        }
-        for (session.messages) |message| {
-            if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-            var label: []const u8 = "### Prompt";
-            if (std.mem.eql(u8, message.role, "assistant")) {
-                const id = if (message.model.len > 0) message.model else session.model;
-                const prov = if (message.provider.len > 0) message.provider else session.provider;
-                label = if (id.len == 0)
-                    "### Answer"
-                else if (prov.len > 0)
-                    try std.fmt.allocPrint(a, "### Answer — {s}/{s}", .{ prov, id })
-                else
-                    try std.fmt.allocPrint(a, "### Answer — {s}", .{id});
-            }
-            if (out.items.len > 0) try out.append(a, '\n');
-            try out.appendSlice(a, label);
-            try out.appendSlice(a, "\n\n");
-            try out.appendSlice(a, message.content);
-            try out.append(a, '\n');
-        }
-        return out.toOwnedSlice(a);
+        return transcript(self.allocator, session, .{ .agent = self.agent });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {
@@ -135,6 +279,8 @@ pub const Writer = struct {
         var msg_array = std.json.Array.init(a);
         for (session.messages) |message| {
             var item = std.json.ObjectMap.empty;
+            if (message.id.len > 0) try put(a, &item, "id", message.id);
+            try put(a, &item, "kind", if (message.kind == .summary) "summary" else "text");
             try put(a, &item, "role", message.role);
             try put(a, &item, "time", message.time);
             try put(a, &item, "provider", message.provider);

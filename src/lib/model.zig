@@ -8,13 +8,84 @@
 
 const std = @import("std");
 
+pub const MessageKind = enum { text, summary };
+
 pub const Message = struct {
+    id: []const u8 = "",
+    kind: MessageKind = .text,
     role: []const u8 = "unknown",
     content: []const u8 = "",
     time: []const u8 = "",
     provider: []const u8 = "",
     model: []const u8 = "",
 };
+
+pub const ModelPair = struct {
+    provider: []const u8 = "",
+    model: []const u8 = "",
+};
+
+/// Parse the model shapes stores use: a plain model id, or the
+/// `{"id":...,"providerID":...}` JSON blob opencode, kilo and friends keep.
+pub fn parseModelPair(a: std.mem.Allocator, raw: []const u8) ModelPair {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    if (trimmed.len == 0) return .{};
+    if (trimmed[0] != '{') return .{ .model = trimmed };
+    const parsed = std.json.parseFromSlice(std.json.Value, a, trimmed, .{}) catch return .{ .model = trimmed };
+    if (parsed.value != .object) return .{ .model = trimmed };
+    const obj = parsed.value.object;
+    const provider = jstr(obj, "providerID") orelse
+        jstr(obj, "providerId") orelse
+        jstr(obj, "provider") orelse
+        jstr(obj, "modelProvider") orelse
+        jstr(obj, "model_provider") orelse "";
+    const model_name = jstr(obj, "id") orelse
+        jstr(obj, "modelID") orelse
+        jstr(obj, "modelId") orelse
+        jstr(obj, "model") orelse "";
+    return .{ .provider = provider, .model = model_name };
+}
+
+fn idFromObject(a: std.mem.Allocator, obj: std.json.ObjectMap) []const u8 {
+    const keys = [_][]const u8{ "id", "message_id", "messageId", "messageID", "msg_id", "uuid" };
+    for (keys) |key| {
+        if (jstr(obj, key)) |value| {
+            const trimmed = std.mem.trim(u8, value, " \t\r\n");
+            if (trimmed.len > 0) return if (trimmed.len > 128) trimmed[0..128] else trimmed;
+        }
+        if (jint(obj, key)) |value| {
+            return std.fmt.allocPrint(a, "{d}", .{value}) catch "";
+        }
+    }
+    return "";
+}
+
+/// The harness-assigned id of a message, including the nested `payload` /
+/// `metadata` shapes Codex and friends use. Empty when the store has none.
+pub fn messageId(a: std.mem.Allocator, obj: std.json.ObjectMap) []const u8 {
+    const direct = idFromObject(a, obj);
+    if (direct.len > 0) return direct;
+    const containers = [_][]const u8{ "payload", "message", "metadata" };
+    for (containers) |key| {
+        if (nested(obj, key)) |inner| {
+            const found = idFromObject(a, inner);
+            if (found.len > 0) return found;
+        }
+    }
+    return "";
+}
+
+/// First string value for `key`, looking inside the common nested envelopes.
+pub fn nestedString(obj: std.json.ObjectMap, key: []const u8) ?[]const u8 {
+    if (jstr(obj, key)) |value| return value;
+    const containers = [_][]const u8{ "payload", "metadata", "message", "session" };
+    for (containers) |container| {
+        if (nested(obj, container)) |inner| {
+            if (jstr(inner, key)) |value| return value;
+        }
+    }
+    return null;
+}
 
 pub const Attachment = struct {
     title: []const u8 = "attachment",

@@ -19,7 +19,11 @@ this process is documented in the upstream repo's [local tweaks pattern](https:/
 
 Build with `./scripts/zig build`, test with `./scripts/zig build test`, and cross-compile with `./scripts/zig build dist` once the pinned compiler wrapper is added. The compiler pin lives in `build.zig.zon`.
 
-Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). All modes read those stores read-only. The explicit `ai-export noise delete --from-harness` command removes noise sessions only by calling each harness's own CLI/API; never write to a harness database or file directly, and skip harnesses without a delete API. Review the set first with `ai-export noise list`. Never create, modify, or overwrite a harness's config or auth files, and never set API keys.
+Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). Provider/model identities come from `agent-detect identify` recipe mode — never reimplement or guess them. All modes read those stores read-only.
+
+Plan provenance companions are produced with `ai-export session` into `.plans/<plan>.session.md`, and are redacted with gitleaks for technical secrets and Desert Ant Redact for approved identity/financial categories before they are committed; never use `--unsafe` for committed plans. Heading titles come from Desert Ant Title by default; `--no-titles` disables them. Existing `.prompts.md` companions stay as they are. Keep a plan's working state in a local, uncommitted `.json` cache passed as `--cache=<path>`: `titles` stores `[harness, session, message, title]` (maintained by `ai-export`) and `prunes` stores `[harness, session, message, reason]` (maintained by the agent).
+
+The explicit `ai-export noise delete --from-harness` command removes noise sessions only by calling each harness's own CLI/API; never write to a harness database or file directly, and skip harnesses without a delete API. Review the set first with `ai-export noise list`. Never create, modify, or overwrite a harness's config or auth files, and never set API keys.
 
 The old Dorothy `ai-sync` command informs *what* this tool does (export conversations), not *how* it is built. Do not copy, port, or vendor that command's TypingMind-to-AnythingLLM importer. This tool only exports harness chats to files; it never imports into another harness.
 

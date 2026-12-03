@@ -77,7 +77,14 @@ fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const 
             }
         }
     }
-    try out.append(a, .{ .role = role, .content = text, .time = time, .provider = provider, .model = model_name });
+    try out.append(a, .{
+        .id = model.messageId(a, meta),
+        .role = role,
+        .content = text,
+        .time = time,
+        .provider = provider,
+        .model = model_name,
+    });
 }
 
 /// Walk a parsed transcript and collect user/assistant messages in file order.

@@ -13,12 +13,20 @@ const normalize = @import("lib/normalize.zig");
 const dedupe = @import("lib/dedupe.zig");
 const noise = @import("lib/noise.zig");
 const prune = @import("lib/prune.zig");
+const title = @import("lib/title.zig");
+const redact = @import("lib/redact.zig");
+
+test {
+    _ = @import("transcript.test.zig");
+    _ = @import("cache.test.zig");
+    _ = title;
+    _ = redact;
+}
 
 fn parse(a: std.mem.Allocator, bytes: []const u8) !std.json.Value {
     const parsed = try std.json.parseFromSlice(std.json.Value, a, bytes, .{});
     return parsed.value;
 }
-
 
 fn testSession(harness: []const u8, messages: []const model.Message) model.Session {
     return .{
@@ -176,7 +184,7 @@ test "collectMessages reads role and content pairs" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const value = try parse(a, 
+    const value = try parse(a,
         \\{"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"}]}
     );
     var out: std.ArrayList(model.Message) = .empty;
@@ -191,7 +199,7 @@ test "collectMessages folds nested payload and block content" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const value = try parse(a, 
+    const value = try parse(a,
         \\{"type":"event_msg","payload":{"type":"user_message","message":[{"type":"input_text","text":"first"},{"type":"input_text","text":"second"}]}}
     );
     var out: std.ArrayList(model.Message) = .empty;
@@ -205,7 +213,7 @@ test "collectAttachments picks up file paths" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const value = try parse(a, 
+    const value = try parse(a,
         \\{"attachments":[{"path":"/tmp/photo.png","title":"Photo"}]}
     );
     var out: std.ArrayList(model.Attachment) = .empty;

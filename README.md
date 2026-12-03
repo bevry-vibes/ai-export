@@ -14,6 +14,10 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 
 - Zig 0.17.0 (installed into the gitignored `vendor/zig/` on first `./scripts/zig` call)
 - `sqlite3` on PATH for database-backed harnesses
+- [agent-detect](https://github.com/bevry-vibes/agent-detect) for provider/model identities — looked up as `AGENT_DETECT`, then `~/Projects/vibes/agent-detect/zig-out/bin/agent-detect`, then `agent-detect` on PATH
+- [gitleaks](https://github.com/gitleaks/gitleaks) for `ai-export session` technical-secret redaction — required unless `--unsafe` is passed
+- [Desert Ant Redact](https://desertant.com/models/redact/) for `ai-export session` identity and financial categories — the `desertant` (or `da`) CLI, required unless `--unsafe` is passed
+- [Desert Ant Title](https://desertant.com/models/title/) for `ai-export session` headings — the `desertant` (or `da`) CLI, required unless `--no-titles` is passed
 
 ## Usage
 
@@ -23,6 +27,10 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 ./zig-out/bin/ai-export                      # export everything into ~/Documents/AI
 ./zig-out/bin/ai-export --output=~/Documents/AI --harness=opencode
 ./zig-out/bin/ai-export --version
+./zig-out/bin/ai-export session                  # print the current session transcript to stdout
+./zig-out/bin/ai-export session --only-prompts   # prompts only, for a plans provenance companion
+./zig-out/bin/ai-export session --no-titles      # skip Desert Ant Title headings
+./zig-out/bin/ai-export session --unsafe         # skip secret and identity redaction (not for committed output)
 ./zig-out/bin/ai-export noise list               # review noise in both sources (default)
 ./zig-out/bin/ai-export noise list --from-harness  # review only the harness side
 ./zig-out/bin/ai-export noise delete --from-harness --from-export
@@ -57,7 +65,72 @@ The timestamp is the session's own creation time in UTC, rendered as `yyyy-mm-dd
 
 Archives are relocated by the maintainer into `archives/<timestamp> - <harness>/` before the final export run; the CLI only reads the paths it is given and never copies from the original download locations.
 
-The `.md` file holds only `### Prompt` and `### Answer` turns. Each answer heading carries the model that produced it when known, as `### Answer — <provider>/<model>` (or just the model id when no provider is recorded). This keeps deliberate same-prompt/different-model comparisons readable instead of collapsing them into one transcript. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records, and every message with its role and time. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
+The `.md` file uses one transcript template:
+
+````
+# prompt: <title>
+
+``` json
+{ "harness": "<harness-id>", "session": "<session-id>", "message": "<message-id>" }
+```
+
+...
+
+---
+
+# response: <title>
+
+``` json
+{ "agent": "<agent-id>", "session": "<session-id>", "message": "<message-id>" }
+```
+
+...
+
+---
+
+# summary: <title>
+
+``` json
+{ "agent": "<agent-id>", "session": "<session-id>", "message": "<message-id>" }
+```
+
+...
+````
+
+There is no leading `# session` block; every entry carries a JSON metadata block below its heading. The `message` key is omitted when the store has no message id. Entries after the first are separated by `---`. An identity agent-detect cannot resolve renders as `unknown`. `<agent-id>` is agent-detect's alphanumeric id (`<harness>-<provider>-<model>`, e.g. `opencode-opencodego-deepseekv41flash`), resolved per response so deliberate same-prompt/different-model comparisons stay readable.
+
+`<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. Titles are enabled by default for `ai-export session`, matching redaction; pass `--no-titles` to omit the `: <title>` suffix. Bulk `.md` exports keep the headings without titles.
+
+Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `ai-export session` has no include flags for them. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records, and every message with its id, role and time. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
+
+## Session export
+
+`ai-export session` prints one session's transcript to stdout — no files, no attachments, no dedupe — for use as a plan's provenance companion:
+
+```sh
+ai-export session >> ".plans/<epoch-ms>-<slug>.session.md"
+ai-export session --only-prompts >> ".plans/<epoch-ms>-<slug>.session.md"
+```
+
+The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=<id>` overrides it and `--harness=<id>` disambiguates. Several sessions sharing the newest minute, or an id present in more than one harness, abort with a list instead of guessing.
+
+Pass `--cache=<path>` to keep a plan's working cache. It is a local, uncommitted `.json` file with two sections:
+
+```json
+{
+  "titles": [
+    ["opencode", "ses_...", "msg_...", "Short heading title"]
+  ],
+  "prunes": [
+    ["opencode", "ses_...", "msg_...", "unrelated workstream"],
+    ["opencode", "ses_...", "msg_...", "private"]
+  ]
+}
+```
+
+`titles` is maintained automatically: `ai-export` reuses a stored `[harness, session, message, title]` tuple instead of calling Desert Ant Title again, and appends new titles as it generates them. `prunes` is maintained by the agent writing the plan; each `[harness, session, message, reason]` tuple omits that message before rendering. Both tuples match exactly, so one cache can cover several sessions without affecting the wrong message. Keep the cache outside the repository (for example under `~/.local/share/ai-export/cache/`), update the prunes as the plan evolves, and pass the same `--cache` every time the companion is regenerated.
+
+Every message body is passed through two on-device filters by default, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. `--unsafe` skips both filters and prints a warning; redaction failures abort without printing unredacted text. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); `--no-titles` skips them. Title failures abort without printing a partial transcript. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
 
 ## Supported stores
 

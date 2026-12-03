@@ -58,18 +58,44 @@ const opencode_sessions =
 // sessions keep them in part.data. Select display text only — never dump the
 // whole `data` blob, which can carry tool input with credentials.
 const opencode_messages =
-    \\SELECT sm.time_created AS time, sm.type AS role,
+    \\SELECT sm.id AS id, sm.time_created AS time, sm.type AS role,
+    \\  json_extract(sm.data,'$.model.providerID') AS provider,
+    \\  json_extract(sm.data,'$.model.id') AS model,
     \\  CASE WHEN sm.type = 'user' THEN json_extract(sm.data,'$.text')
     \\       ELSE (SELECT group_concat(json_extract(je.value,'$.text'), char(10))
     \\             FROM json_each(json_extract(sm.data,'$.content')) je
     \\             WHERE json_extract(je.value,'$.type') = 'text' AND json_extract(je.value,'$.text') IS NOT NULL)
     \\  END AS content
-    \\FROM session_message sm WHERE sm.session_id = {s} AND sm.type IN ('user','assistant')
+    \\FROM session_message sm
+    \\WHERE sm.session_id = {s} AND sm.type IN ('user','assistant')
+    \\  AND (sm.type = 'user' OR COALESCE(json_array_length(json_extract(sm.data,'$.content')), 0) > 0)
     \\UNION ALL
-    \\SELECT p.time_created AS time, json_extract(m.data,'$.role') AS role,
-    \\  json_extract(p.data,'$.text') AS content
+    \\SELECT sm.id AS id, sm.time_created AS time, sm.type AS role,
+    \\  json_extract(sm.data,'$.model.providerID') AS provider,
+    \\  json_extract(sm.data,'$.model.id') AS model,
+    \\  (SELECT group_concat(text, char(10)) FROM (
+    \\     SELECT json_extract(sp.data,'$.text') AS text
+    \\     FROM session_part sp
+    \\     WHERE sp.message_id = sm.id AND sp.type = 'text'
+    \\     ORDER BY sp.ordinal
+    \\   )) AS content
+    \\FROM session_message sm
+    \\WHERE sm.session_id = {s}
+    \\  AND ((sm.type = 'assistant' AND COALESCE(json_array_length(json_extract(sm.data,'$.content')), 0) = 0)
+    \\    OR (sm.type = 'user' AND COALESCE(json_extract(sm.data,'$.text'),'') = ''))
+    \\UNION ALL
+    \\SELECT m.id AS id, MIN(p.time_created) AS time, json_extract(m.data,'$.role') AS role,
+    \\  json_extract(m.data,'$.providerID') AS provider,
+    \\  json_extract(m.data,'$.modelID') AS model,
+    \\  (SELECT group_concat(text, char(10)) FROM (
+    \\     SELECT json_extract(p2.data,'$.text') AS text
+    \\     FROM part p2
+    \\     WHERE p2.message_id = m.id AND json_extract(p2.data,'$.type') = 'text'
+    \\     ORDER BY p2.time_created, p2.id
+    \\   )) AS content
     \\FROM part p JOIN message m ON m.id = p.message_id
     \\WHERE p.session_id = {s} AND json_extract(p.data,'$.type') = 'text'
+    \\GROUP BY m.id
     \\ORDER BY time
     \\
 ;
@@ -80,11 +106,20 @@ const kilo_sessions =
 ;
 
 const kilo_messages =
-    \\SELECT m.time_created AS time, json_extract(m.data,'$.role') AS role,
-    \\  json_extract(p.data,'$.text') AS content
+    \\SELECT m.id AS id, m.time_created AS time, json_extract(m.data,'$.role') AS role,
+    \\  json_extract(m.data,'$.providerID') AS provider,
+    \\  json_extract(m.data,'$.modelID') AS model,
+    \\  (SELECT group_concat(text, char(10)) FROM (
+    \\     SELECT json_extract(p2.data,'$.text') AS text
+    \\     FROM part p2
+    \\     WHERE p2.message_id = m.id AND json_extract(p2.data,'$.type') = 'text'
+    \\       AND json_extract(p2.data,'$.text') IS NOT NULL
+    \\     ORDER BY p2.time_created, p2.id
+    \\   )) AS content
     \\FROM part p JOIN message m ON m.id = p.message_id
     \\WHERE p.session_id = {s} AND json_extract(p.data,'$.type') = 'text'
     \\  AND json_extract(p.data,'$.text') IS NOT NULL
+    \\GROUP BY m.id
     \\ORDER BY time
     \\
 ;
@@ -120,7 +155,8 @@ const goose_sessions =
 ;
 
 const goose_messages =
-    \\SELECT m.created_timestamp AS time, m.role AS role,
+    \\SELECT COALESCE(NULLIF(m.message_id,''), CAST(m.id AS TEXT)) AS id,
+    \\  m.created_timestamp AS time, m.role AS role,
     \\  (SELECT group_concat(json_extract(je.value,'$.text'), char(10))
     \\   FROM json_each(m.content_json) je
     \\   WHERE json_extract(je.value,'$.type') = 'text') AS content
@@ -134,7 +170,10 @@ const crush_sessions =
 ;
 
 const crush_messages =
-    \\SELECT m.created_at AS time, m.role AS role,
+    \\SELECT m.id AS id, m.created_at AS time, m.role AS role,
+    \\  COALESCE(m.is_summary_message, 0) AS is_summary,
+    \\  COALESCE(m.provider,'') AS provider,
+    \\  COALESCE(NULLIF(m.model_name,''), NULLIF(m.model,'')) AS model,
     \\  (SELECT group_concat(json_extract(je.value,'$.data.text'), char(10))
     \\   FROM json_each(m.parts) je
     \\   WHERE json_extract(je.value,'$.type') = 'text') AS content
@@ -174,6 +213,42 @@ pub const Stats = struct {
     failed: usize = 0,
     attachments: usize = 0,
 };
+
+/// Narrow a collection to one session (for `ai-export session`). An empty id
+/// or cwd means "don't filter on it"; both empty collects everything.
+pub const Select = struct {
+    id: []const u8 = "",
+    cwd: []const u8 = "",
+};
+
+fn trimSeps(path: []const u8) []const u8 {
+    var end = path.len;
+    while (end > 0 and (path[end - 1] == '/' or path[end - 1] == '\\')) end -= 1;
+    return path[0..end];
+}
+
+fn pathEql(a: std.mem.Allocator, left: []const u8, right: []const u8) bool {
+    const l = trimSeps(std.fs.path.resolve(a, &.{left}) catch left);
+    const r = trimSeps(std.fs.path.resolve(a, &.{right}) catch right);
+    if (@import("builtin").os.tag == .windows) return std.ascii.eqlIgnoreCase(l, r);
+    return std.mem.eql(u8, l, r);
+}
+
+/// Crush keeps a project-local database and no cwd column, so the project root
+/// is the directory above `.crush/`.
+fn crushCwd(db: []const u8) []const u8 {
+    const dir = std.fs.path.dirname(db) orelse return "";
+    return std.fs.path.dirname(dir) orelse "";
+}
+
+fn matchesSelect(a: std.mem.Allocator, select: ?Select, id: []const u8, cwd: []const u8) bool {
+    const sel = select orelse return true;
+    if (sel.id.len > 0 and !std.mem.eql(u8, sel.id, id)) return false;
+    if (sel.cwd.len > 0) {
+        if (cwd.len == 0 or !pathEql(a, cwd, sel.cwd)) return false;
+    }
+    return true;
+}
 
 fn readBounded(a: std.mem.Allocator, io: std.Io, path: []const u8, limit: usize) ![]u8 {
     return std.Io.Dir.cwd().readFileAlloc(io, path, a, @enumFromInt(@as(u64, limit)));
@@ -259,7 +334,15 @@ fn titleFromMessages(a: std.mem.Allocator, messages: []const Message, fallback: 
     return try a.dupe(u8, fallback);
 }
 
-fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, home: []const u8, out: *std.ArrayList(Session), stats: *Stats) !void {
+fn isSessionMeta(obj: std.json.ObjectMap) bool {
+    if (model.nestedString(obj, "session_id") != null or model.nestedString(obj, "sessionId") != null) return true;
+    if (model.jstr(obj, "type")) |kind| {
+        if (std.mem.eql(u8, kind, "session_meta")) return true;
+    }
+    return false;
+}
+
+fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) !void {
     _ = home;
     stats.scanned += 1;
     var bytes = readBounded(a, io, path, 64 << 20) catch {
@@ -292,7 +375,12 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
             const trimmed = std.mem.trim(u8, line, " \r\t");
             if (trimmed.len == 0) continue;
             const value = parseJson(a, trimmed) orelse continue;
-            if (value == .object and time_raw.len == 0) time_raw = model.firstTime(value.object);
+            if (value == .object) {
+                if (time_raw.len == 0) time_raw = model.firstTime(value.object);
+                // JSONL stores (codex, claude, ...) put the session id, cwd and
+                // model in a header record; capture the first one.
+                if (meta == null and isSessionMeta(value.object)) meta = value.object;
+            }
             try normalize.collectMessages(a, value, &messages, 0);
             try normalize.collectAttachments(a, value, &attachments, 0);
         }
@@ -333,17 +421,28 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         try a.dupe(u8, declared_title)
     else
         try titleFromMessages(a, messages.items, fallback);
-    const provider = if (meta) |obj| (model.jstr(obj, "provider") orelse "") else "";
-    const model_name = if (meta) |obj| (model.jstr(obj, "model") orelse "") else "";
-    const cwd = if (meta) |obj| (model.jstr(obj, "cwd") orelse "") else "";
+    const provider = if (meta) |obj|
+        (model.nestedString(obj, "provider") orelse
+            model.nestedString(obj, "model_provider") orelse
+            model.nestedString(obj, "providerID") orelse "")
+    else
+        "";
+    const model_name = if (meta) |obj|
+        (model.nestedString(obj, "model") orelse model.nestedString(obj, "modelID") orelse "")
+    else
+        "";
+    const cwd = if (meta) |obj| (model.nestedString(obj, "cwd") orelse "") else "";
+    const final_id = try a.dupe(u8, if (session_id.len > 0) session_id else fallback);
+    const final_cwd = try a.dupe(u8, cwd);
+    if (!matchesSelect(a, select, final_id, final_cwd)) return;
     try out.append(a, .{
-        .id = try a.dupe(u8, if (session_id.len > 0) session_id else fallback),
+        .id = final_id,
         .harness = spec.harness,
         .title = try a.dupe(u8, title),
         .stamp = try model.stamp(a, io, time_raw),
         .provider = try a.dupe(u8, provider),
         .model = try a.dupe(u8, model_name),
-        .cwd = try a.dupe(u8, cwd),
+        .cwd = final_cwd,
         .team = if (meta) |obj| (model.jstr(obj, "team_name") orelse "") else "",
         .source_path = try a.dupe(u8, path),
         .messages = try messages.toOwnedSlice(a),
@@ -352,14 +451,14 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
     stats.attachments += attachments.items.len;
 }
 
-fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, home: []const u8, out: *std.ArrayList(Session), stats: *Stats) void {
+fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) void {
     var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
     defer dir.close(io);
     var it = dir.iterate();
     while (it.next(io) catch null) |entry| {
         const child = std.fmt.allocPrint(a, "{s}/{s}", .{ path, entry.name }) catch continue;
         switch (entry.kind) {
-            .directory => walkDir(a, io, child, spec, home, out, stats),
+            .directory => walkDir(a, io, child, spec, home, out, stats, select),
             .file => {
                 // Cline's `*.messages.json` is the message body of the
                 // companion session `*.json`; importing both duplicates it and
@@ -367,7 +466,7 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
                 if (std.mem.eql(u8, spec.harness, "cline") and
                     (std.mem.endsWith(u8, entry.name, ".messages.json") or std.mem.endsWith(u8, entry.name, ".compaction.json"))) continue;
                 if (std.mem.endsWith(u8, entry.name, spec.suffix)) {
-                    collectFile(a, io, spec, child, home, out, stats) catch { stats.failed += 1; };
+                    collectFile(a, io, spec, child, home, out, stats, select) catch { stats.failed += 1; };
                 }
             },
             else => {},
@@ -375,12 +474,12 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, h
     }
 }
 
-pub fn collectFileSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, tracker: ?*progress.Tracker) !void {
+pub fn collectFileSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
     for (file_specs, 0..) |spec, si| {
         if (only.len > 0 and !std.mem.eql(u8, only, spec.harness)) continue;
         if (tracker) |t| try t.note(try std.fmt.allocPrint(a, "files:{s}", .{spec.harness}), si, file_specs.len);
         const root = try std.fs.path.join(a, &.{ home, spec.root });
-        walkDir(a, io, root, spec, home, out, stats);
+        walkDir(a, io, root, spec, home, out, stats, select);
     }
 }
 
@@ -407,7 +506,7 @@ fn walkDbs(a: std.mem.Allocator, io: std.Io, path: []const u8, suffix: []const u
     }
 }
 
-pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, tracker: ?*progress.Tracker) !void {
+pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, out: *std.ArrayList(Session), stats: *Stats, only: []const u8, select: ?Select, tracker: ?*progress.Tracker) !void {
     for (sql_specs, 0..) |spec, si| {
         if (only.len > 0 and !std.mem.eql(u8, only, spec.harness)) continue;
         if (tracker) |t| try t.note(try std.fmt.allocPrint(a, "sql:{s}", .{spec.harness}), si, sql_specs.len);
@@ -432,6 +531,12 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, ou
                 const obj = row.object;
                 const id = sqlId(a, obj) orelse continue;
                 stats.scanned += 1;
+                const row_cwd = model.jstr(obj, "cwd") orelse "";
+                const session_cwd = if (row_cwd.len > 0 or !std.mem.eql(u8, spec.harness, "crush"))
+                    row_cwd
+                else
+                    crushCwd(db);
+                if (!matchesSelect(a, select, id, session_cwd)) continue;
                 var messages: std.ArrayList(Message) = .empty;
                 var attachments: std.ArrayList(Attachment) = .empty;
                 const msg_rows = rowsForSession(a, io, spec, db, id) catch {
@@ -453,7 +558,16 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, ou
                     if (mo.get("content")) |content| {
                         if (content == .string and content.string.len > 0) {
                             const role = model.jstr(mo, "role") orelse "user";
-                            try messages.append(a, .{ .role = role, .content = content.string, .time = time });
+                            const summary = (model.jint(mo, "is_summary") orelse 0) != 0;
+                            try messages.append(a, .{
+                                .id = model.nestedString(mo, "id") orelse "",
+                                .kind = if (summary) .summary else .text,
+                                .role = role,
+                                .content = content.string,
+                                .time = time,
+                                .provider = model.nestedString(mo, "provider") orelse "",
+                                .model = model.nestedString(mo, "model") orelse "",
+                            });
                         }
                     }
                 }
@@ -463,14 +577,15 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, home: []const u8, ou
                 }
                 const title = model.titleOf(obj);
                 const final_title = if (title.len > 0) title else try titleFromMessages(a, messages.items, id);
+                const pair = model.parseModelPair(a, model.jstr(obj, "model") orelse "");
                 try out.append(a, .{
                     .id = try a.dupe(u8, id),
                     .harness = spec.harness,
                     .title = try a.dupe(u8, final_title),
                     .stamp = try model.stamp(a, io, model.firstTime(obj)),
-                    .provider = "",
-                    .model = model.jstr(obj, "model") orelse "",
-                    .cwd = model.jstr(obj, "cwd") orelse "",
+                    .provider = try a.dupe(u8, pair.provider),
+                    .model = try a.dupe(u8, pair.model),
+                    .cwd = try a.dupe(u8, session_cwd),
                     .source_path = try std.fmt.allocPrint(a, "{s}#{s}", .{ db, id }),
                     .messages = try messages.toOwnedSlice(a),
                     .attachments = try attachments.toOwnedSlice(a),
