@@ -1,16 +1,12 @@
 # ai-export
 
-Export AI harness chats to plain Markdown and JSON files on disk — one file pair per session, organised by harness, with attachments copied alongside.
+Export AI harness chats to plain Markdown and JSON files on disk, and print one session transcript.
 
-The tool reads harness session stores read-only, except for the explicit `ai-export noise delete` command. It never writes back to a harness otherwise, never imports conversations into another harness, and never needs an API key.
+The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never writes back to a harness otherwise, never imports conversations into another harness, and never needs an API key.
 
-## Why
+## usage
 
-The old Dorothy `ai-sync` command imported TypingMind JSON exports into AnythingLLM's SQLite database. That direction is gone. This project only exports harness chats to files, so the result is portable, greppable, and independent of any vendor's import format.
-
-Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-detect)'s session-store paths and Zig conventions. `agent-detect` remains the source of truth for which harnesses exist and where they keep their sessions; this project adds the transcript-reading and file-rendering half.
-
-## installation
+### installation
 
 There is no npm or crates.io package. Download the prebuilt binary for the platform from the [latest release](https://github.com/bevry-vibes/ai-export/releases/latest):
 
@@ -38,156 +34,44 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
-## optional dependencies
+**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`. The release binary needs no Zig toolchain.
 
-- `sqlite3` on PATH for database-backed harnesses.
-- [agent-detect](https://github.com/bevry-vibes/agent-detect) for provider and model identities.
-- [gitleaks](https://github.com/gitleaks/gitleaks) for session technical-secret redaction.
-- [Desert Ant](https://desertant.com/) for session identity and financial redaction, and heading titles.
+**Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
-The release binary needs no Zig toolchain.
+### print one session
 
-## usage
-
-```sh
-ai-export                         # export every discovered session to ~/Documents/AI
-ai-export export --harness=opencode
-ai-export session                 # print the current session transcript
-ai-export noise list              # review noise sessions
-ai-export noise delete --from-harness
-```
-
-The remaining sections document the full export and session behaviour.
-
-### development
-
-Build from source with Zig 0.17.0:
-
-```sh
-./scripts/zig build
-./zig-out/bin/ai-export --dry-run
-./scripts/zig build test
-```
-
-Options: `--output=<dir>` changes the destination; `--harness=<id>` limits the run to one harness; `--import-archives` rebuilds from all installed harness stores **and** every archive under `archives/` (a single full rebuild, with harness directories deleted first); `--no-title-generation` skips `fm respond` summaries; `--archive=<path>` ingests an ad-hoc external export (repeatable); `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` cookie from the environment; `--kagi-share=<id>` fetches one public Kagi share; `--include-noise` keeps agent-detect fixtures-capture sessions; `--dry-run` reports without writing; `--help` prints all options.
-
-Agent-detect noise is filtered out of exports by default. It matches the fixture-capture instructions (`agent-detect-dev fixtures capture`, `agent-detect fixtures capture`) and the repeated short probes (`reply with exactly`, `reply with the single word pong`, `reply ok`), case-insensitively in user messages. Other short tasks such as `Translate humanist to/from Indonesian` are ordinary conversations and go through consolidation.
-
-Run `ai-export noise list` first. It groups matching sessions into **in our export and the harness**, **only in our export**, and **only in our harness**, with space-aligned columns (at least two spaces between columns): `harness  session id  cwd  keyword  N prompts  N responses  command to show session  command to delete session`. The show command is ready to run, e.g. `crush session show <id> --cwd <cwd>` (Crush keeps sessions in project-local stores). It considers both sources by default; pass `--from-harness` and/or `--from-export` to narrow what it reports.
-
-After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order); Goose uses its single `session remove --regex` call where possible (`opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`, `goose session remove`); harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available. Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
-
-Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Branch message pages are keyed by branch id, revision time and message count, so revived or extended threads refetch automatically; attachments are keyed by URL. If a request fails, the newest cached raw response for that endpoint is reused instead of dropping the data. The cache is preserved by `--purge`.
-
-## Output
-
-```
-~/Documents/AI/
-├── opencode/
-│   ├── 2026-08-13 20-11 - 7858be5c - Fixtures to JSON top weekly programming models.md
-│   ├── json/
-│   │   └── 2026-08-13 20-11 - 7858be5c - Fixtures to JSON top weekly programming models.json
-│   └── attachments/          (created only when there are attachments)
-│       └── 2026-08-13 20-11 - 7858be5c - Screenshot.png
-├── cline/
-├── kilo/
-└── ...
-```
-
-The timestamp is the session's own creation time in UTC, rendered as `yyyy-mm-dd hh-mm`. The short id is a stable hash of the source session id. Titles keep human-readable spaces and punctuation; filesystem-hostile characters become spaces. When a source title is missing, truncated, or generic, the tool asks on-device `fm respond` for a single-line APFS-safe summary of the opening prompt; results are cached in `archives/.title-cache.tsv`.
-
-Archives are relocated by the maintainer into `archives/<timestamp> - <harness>/` before the final export run; the CLI only reads the paths it is given and never copies from the original download locations.
-
-The `.md` file uses one transcript template:
-
-````
-# prompt: <title>
-
-``` json
-{ "harness": "<harness-id>", "session": "<session-id>", "message": "<message-id>" }
-```
-
-...
-
----
-
-# response: <title>
-
-``` json
-{ "agent": "<agent-id>", "session": "<session-id>", "message": "<message-id>" }
-```
-
-...
-
----
-
-# summary: <title>
-
-``` json
-{ "agent": "<agent-id>", "session": "<session-id>", "message": "<message-id>" }
-```
-
-...
-````
-
-There is no leading `# session` block; every entry carries a JSON metadata block below its heading. The `message` key is omitted when the store has no message id. Entries after the first are separated by `---`. An identity agent-detect cannot resolve renders as `unknown`. `<agent-id>` is agent-detect's alphanumeric id (`<harness>-<provider>-<model>`, e.g. `opencode-opencodego-deepseekv41flash`), resolved per response so deliberate same-prompt/different-model comparisons stay readable.
-
-`<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. Titles are enabled by default for `ai-export session`, matching redaction; pass `--no-titles` to omit the `: <title>` suffix. Bulk `.md` exports keep the headings without titles.
-
-Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `ai-export session` has no include flags for them. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records, and every message with its id, role and time. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
-
-## Session export
-
-`ai-export session` prints one session's transcript to stdout — no files, no attachments, no dedupe — for use as a plan's provenance companion:
+`ai-export session` prints one session transcript to stdout. It writes no files and copies no attachments. Use it as a plan companion:
 
 ```sh
 ai-export session >> ".plans/<epoch-ms>-<slug>.session.md"
 ai-export session --only-prompts >> ".plans/<epoch-ms>-<slug>.session.md"
 ```
 
-The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=<id>` overrides it and `--harness=<id>` disambiguates. Several sessions sharing the newest minute, or an id present in more than one harness, abort with a list instead of guessing.
+The default is the detected current session. Use `--session=<id>` and `--harness=<id>` to select another. Use `--cache=<path>` to reuse titles and prunes, `--no-titles` to omit heading titles, and `--unsafe` to skip redaction. The default behavior is in [DESIGN.md](./DESIGN.md#plan-companions).
 
-Pass `--cache=<path>` to keep a plan's working cache. It is a local, uncommitted `.json` file with two sections:
+### archive sessions
 
-```json
-{
-  "titles": [
-    ["opencode", "ses_...", "msg_...", "Short heading title"]
-  ],
-  "prunes": [
-    ["opencode", "ses_...", "msg_...", "unrelated workstream"],
-    ["opencode", "ses_...", "msg_...", "private"]
-  ]
-}
+`ai-export` archives every discovered session. `ai-export archive` is the explicit action:
+
+```sh
+ai-export
+ai-export archive
+ai-export archive --harness=opencode
+ai-export archive --output=<dir>
 ```
 
-`titles` is maintained automatically: `ai-export` reuses a stored `[harness, session, message, title]` tuple instead of calling Desert Ant Title again, and appends new titles as it generates them. `prunes` is maintained by the agent writing the plan; each `[harness, session, message, reason]` tuple omits that message before rendering. Both tuples match exactly, so one cache can cover several sessions without affecting the wrong message. Keep the cache outside the repository (for example under `~/.local/share/ai-export/cache/`), update the prunes as the plan evolves, and pass the same `--cache` every time the companion is regenerated.
+Each session becomes one Markdown file and one JSON file under `~/Documents/AI`, with attachments copied beside it. Use `--dry-run` to report without writing.
 
-Every message body is passed through two on-device filters by default, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. `--unsafe` skips both filters and prints a warning; redaction failures abort without printing unredacted text. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); `--no-titles` skips them. Title failures abort without printing a partial transcript. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
+### remove noise sessions
 
-## Supported stores
+```sh
+ai-export noise list
+ai-export noise delete --from-harness
+```
 
-| Family | Harnesses |
-| --- | --- |
-| SQLite session stores | opencode (v2 + legacy parts), kilo, zcode, anythingllm, goose, crush (project-local), copilot (VS Code chat) |
-| JSON session directories | cline, codewhale |
-| JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
+Review the list first. The delete command uses each harness's own API. Harnesses without a delete API are skipped.
 
-Adding a store is a table row in `src/lib/readers.zig`. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape.
-
-Not covered yet: Claude Desktop's IndexedDB LevelDB store, Codex's secondary SQLite mirrors (the JSONL rollouts are used instead), Copilot CLI's empty-window JSONL, and harnesses with no local transcript such as Zed on this machine.
-
-## Safety
-
-## Archives and duplicates
-
-External archives (TypingMind JSON, Claude conversation exports, ChatGPT/OpenAI zip exports) are ingested with `--archive`; zip files are read in place, only their extracted contents are catalogued under `<output>/archives/<timestamp> - <harness>/`, and the transport zips are then moved to the Trash. The CLI never relocates source archives: relocation is done by the maintainer before invoking `--import-archives`.
-
-Within a harness, exact copies collapse and an older transcript that is contained in a longer one is merged away — including repeated short tasks that picked up a fresh session id but kept the same title and opening prompt. Copies with identical prompts but different answers are treated as model comparisons and kept without a conflict entry; other divergent copies are kept and listed in `<output>/conflicts.json`. Dedupe runs on every invocation, not only when archives are supplied. Between harnesses, copies are **never** merged — `<output>/duplicates.json` records each pair as `exact`, `extended`, or `variant`, with the harnesses, titles, ids, and how many extra messages one side has. It also records a `confidence` and a `reason`. Three import paths are high confidence: ChatGPT → TypingMind, TypingMind → AnythingLLM, and ChatGPT → AnythingLLM (the chain). Other pairs only get a low-confidence ordering by timestamp. Bogus 1970 timestamps in TypingMind exports are ignored when inferring direction. High-confidence copies are written to `<output>/duplicates/<harness>/` instead of the harness directory, so the originals stay uncluttered.
-
-## Safety
-
-Harness stores are never written to directly. `ai-export noise delete --from-harness` only invokes the harness's own delete API for noise sessions listed by `ai-export noise list`; harnesses without an API are left alone. All other harness data is never deleted, moved, or rewritten. Generated files under the output directory are disposable.
+Run `ai-export --help` for all options. See [DESIGN.md](./DESIGN.md) for the output layout, transcript format, supported stores, redaction, external archives, duplicates, safety, and development.
 
 <!-- LICENSE/ -->
 
