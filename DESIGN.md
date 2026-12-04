@@ -50,7 +50,7 @@ SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes
 | copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | `%APPDATA%\Code\User\globalStorage\github.copilot-chat\session-store.db` |
 | crush | `<project>/.crush/crush.db` | same | same |
 
-File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 10.
+File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 10. OpenCode v2 archived sessions stay out of general discovery. An explicit session id still reads them, so historical plan companions can hydrate missing timestamps.
 
 
 The ZCode SQLite database at `~/.zcode/cli/db/db.sqlite` is authoritative. The legacy rollout JSONL files are not read because the database contains every rollout session and also sessions that have no rollout file. The reader uses the `session`, `message`, and `part` tables and accepts only text parts. Provider keys pass to agent-detect unchanged; agent-detect resolves the raw ZCode provider keys through the `zcode` provider variations.

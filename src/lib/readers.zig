@@ -50,9 +50,9 @@ pub const SqlSpec = struct {
 };
 
 const opencode_sessions =
-    \\SELECT id, COALESCE(title,slug,'') AS title, time_created AS time, directory AS cwd, COALESCE(model,'') AS model FROM session_v2 WHERE time_archived IS NULL
+    \\SELECT id, COALESCE(title,slug,'') AS title, time_created AS time, directory AS cwd, COALESCE(model,'') AS model, COALESCE(time_archived,0) AS archived FROM session_v2
     \\UNION ALL
-    \\SELECT p.session_id AS id, COALESCE(s.title,s.slug,'') AS title, MIN(p.time_created) AS time, s.directory AS cwd, COALESCE(s.model,'') AS model FROM part p JOIN session s ON s.id = p.session_id WHERE s.id NOT IN (SELECT id FROM session_v2) GROUP BY p.session_id
+    \\SELECT p.session_id AS id, COALESCE(s.title,s.slug,'') AS title, MIN(p.time_created) AS time, s.directory AS cwd, COALESCE(s.model,'') AS model, 0 AS archived FROM part p JOIN session s ON s.id = p.session_id WHERE s.id NOT IN (SELECT id FROM session_v2) GROUP BY p.session_id
     \\
 ;
 
@@ -633,6 +633,10 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                 if (row != .object) continue;
                 const obj = row.object;
                 const id = sqlId(a, obj) orelse continue;
+                const archived = (model.jint(obj, "archived") orelse 0) != 0;
+                const selecting_id = if (select) |sel| sel.id.len > 0 else false;
+                // Archived sessions stay out of discovery, but an explicit id must still find them so companions can hydrate.
+                if (archived and !selecting_id) continue;
                 stats.scanned += 1;
                 const row_cwd = model.jstr(obj, "cwd") orelse "";
                 const session_cwd = if (row_cwd.len > 0 or !std.mem.eql(u8, spec.harness, "crush"))

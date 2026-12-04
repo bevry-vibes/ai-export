@@ -69,6 +69,59 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
     try testing.expectEqualStrings("builtin:zai-coding-plan", session.messages[1].provider);
 }
 
+test "opencode archived sessions are hidden from discovery but readable by id" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, ".local/share/opencode");
+    const home = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const db = try std.fs.path.join(a, &.{ home, ".local/share/opencode/opencode.db" });
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", home);
+
+    const sql =
+        \\CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, slug TEXT, time_created INTEGER, time_archived INTEGER, directory TEXT, model TEXT);
+        \\CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+        \\CREATE TABLE session_part (message_id TEXT NOT NULL, type TEXT NOT NULL, text TEXT, ordinal INTEGER NOT NULL);
+        \\CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT, slug TEXT, directory TEXT, model TEXT);
+        \\CREATE TABLE part (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, data TEXT NOT NULL);
+        \\INSERT INTO session_v2 VALUES ('ses_active','Active','active',1788893730000,NULL,'/tmp/project','builtin:test');
+        \\INSERT INTO session_v2 VALUES ('ses_archived','Archived','archived',1788893730000,1788893740000,'/tmp/project','builtin:test');
+        \\INSERT INTO session_message VALUES ('msg_active','ses_active',1788893731000,'user','{"text":"active prompt"}');
+        \\INSERT INTO session_message VALUES ('msg_archived','ses_archived',1788893732000,'user','{"text":"archived prompt"}');
+        \\
+    ;
+    const created = exec.run(a, std.testing.io, &.{ "sqlite3", db }, sql) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    if (created.code != 0) return error.SkipZigTest;
+
+    var discovered: std.ArrayList(model.Session) = .empty;
+    var stats = readers.Stats{};
+    readers.collectSqlSessions(a, std.testing.io, &env, &discovered, &stats, "opencode", null, null) catch |err| switch (err) {
+        error.SqliteUnavailable => return error.SkipZigTest,
+        else => return err,
+    };
+    try testing.expectEqual(@as(usize, 1), discovered.items.len);
+    try testing.expectEqualStrings("ses_active", discovered.items[0].id);
+
+    var archived: std.ArrayList(model.Session) = .empty;
+    var archived_stats = readers.Stats{};
+    readers.collectSqlSessions(a, std.testing.io, &env, &archived, &archived_stats, "opencode", .{ .id = "ses_archived" }, null) catch |err| switch (err) {
+        error.SqliteUnavailable => return error.SkipZigTest,
+        else => return err,
+    };
+    try testing.expectEqual(@as(usize, 1), archived.items.len);
+    try testing.expectEqualStrings("ses_archived", archived.items[0].id);
+    try testing.expectEqual(@as(usize, 1), archived.items[0].messages.len);
+    try testing.expectEqualStrings("archived prompt", archived.items[0].messages[0].content);
+    try testing.expectEqualStrings("2026-09-08T18:55:32.000Z", archived.items[0].messages[0].time);
+}
+
 test "store path audit covers macOS, Linux, and Windows roots" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
