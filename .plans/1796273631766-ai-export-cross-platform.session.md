@@ -1,7 +1,7 @@
 # prompt: Cross-platform support for AI-export stack
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a2fba4e001YyMmVHfattatUG" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a2fba4e001YyMmVHfattatUG", "time": "2026-12-03T04:35:36.189Z" }
 ```
 
 what is the cross-platform support of our ai-export stack (linux, macos, windows, arm, etc)?
@@ -11,7 +11,7 @@ what is the cross-platform support of our ai-export stack (linux, macos, windows
 # response: Cross-platform binary support and runtime stack
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a319f630012SUqq1kpzunvV5" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a319f630012SUqq1kpzunvV5", "time": "2026-12-03T04:37:40.330Z" }
 ```
 
 Short answer: **the `ai-export` binary itself is cross-platform; the full feature stack is not uniformly cross-platform.** The binary cross-compiles for six targets and we verified all six just now.
@@ -89,7 +89,7 @@ No changes were made for this answer.
 # prompt: Planning for agent detection and AI export
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a369f02001rMINtpYN1mkijg" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a369f02001rMINtpYN1mkijg", "time": "2026-12-03T04:43:07.964Z" }
 ```
 
 We do care about linux and windows compat, but I can run you on those platforms to follow up. Once we are finished, we'll make a plan for it that can be picked up on those platforms.
@@ -113,7 +113,7 @@ The main things are:
 # prompt: Plan for ai-export cross-platform
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a3e4624001si83TSkzIyv3ag" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_23a3e4624001si83TSkzIyv3ag", "time": "2026-12-03T04:51:29.496Z" }
 ```
 
 all good, do commits/tests across agent-detect, ai-export, skills

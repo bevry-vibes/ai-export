@@ -1,7 +1,7 @@
 # prompt: Inlining desert ant's redact project
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_224897958001Xu8OKtwDbbojgy" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_224897958001Xu8OKtwDbbojgy", "time": "2026-11-28T23:42:01.039Z" }
 ```
 
 let's do `agent-detect` binary for now, as is
@@ -13,7 +13,7 @@ also consider inlining desert ant's redact project as a code dependency rather t
 # response: Agent-detect binary and Redact embedding
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_22489816f001cFNccEMs0PKjhB" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_22489816f001cFNccEMs0PKjhB", "time": "2026-11-28T23:42:01.084Z" }
 ```
 
 Understood — agent-detect stays a binary, and the Redact embedding question gets its own `zero-external-deps` plan. Let me gather the concrete facts on Redact's distributables first.
@@ -23,7 +23,7 @@ Understood — agent-detect stays a binary, and the Redact embedding question ge
 # prompt: Agent-detect and desert-ant dependencies
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248b0949001MNlgLPaNce5cNn" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248b0949001MNlgLPaNce5cNn", "time": "2026-11-28T23:44:03.993Z" }
 ```
 
 the no-external-deps should be for agent-detect and for desert-ant
@@ -33,7 +33,7 @@ the no-external-deps should be for agent-detect and for desert-ant
 # response: Narrowing the plan to two dependencies
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248b61b5001bEgwJnE1t6frb6" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248b61b5001bEgwJnE1t6frb6", "time": "2026-11-28T23:44:04.030Z" }
 ```
 
 Right — narrowing the plan to just those two dependencies.
@@ -43,7 +43,7 @@ Right — narrowing the plan to just those two dependencies.
 # prompt: Plan for narrowing dependencies
 
 ``` json
-{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248cb233001hMMjMjLwmuSKck" }
+{ "harness": "opencode", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248cb233001hMMjMjLwmuSKck", "time": "2026-11-28T23:45:30.248Z" }
 ```
 
 > Right — narrowing the plan to just those two dependencies.
@@ -60,7 +60,7 @@ which makes it seem agent-detect is excluded from the plan
 # response: Restoration of broad plan with agent-detect
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248cb2d1001nb9Qt7u5Hq0nf2" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248cb2d1001nb9Qt7u5Hq0nf2", "time": "2026-11-28T23:45:30.342Z" }
 ```
 
 Understood — restoring the broad plan, with agent-detect explicitly inside it, and fixing the cross-reference that made it look excluded.
@@ -70,7 +70,7 @@ Understood — restoring the broad plan, with agent-detect explicitly inside it,
 # response: Restoration of `agent-detect` and `desertant`
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248d7ef70019FVNjPxKTRCnPz" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248d7ef70019FVNjPxKTRCnPz", "time": "2026-11-28T23:46:22.621Z" }
 ```
 
 Restored the broad plan and fixed the misleading cross-reference.
@@ -102,7 +102,7 @@ The `---` separators and `# summary - <agent-id>` rendering are implemented; the
 # response: Exporting AI session commands and plans
 
 ``` json
-{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248e5e4b0014HvgOdBAYGaV8D" }
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_ddbe67628ffefGu9SVjqVBFlgF", "message": "msg_2248e5e4b0014HvgOdBAYGaV8D", "time": "2026-11-28T23:47:19.765Z" }
 ```
 
 Background job completed successfully — build and tests passed, and both companions regenerated.
@@ -145,4 +145,3 @@ Nothing is committed. The companions end at the last persisted response, so rege
 ./zig-out/bin/ai-export session > ".plans/1795909376045-zero-external-deps.session.md"
 ./zig-out/bin/ai-export session > ".plans/1795906626356-ai-export-session-command.session.md"
 ```
-
