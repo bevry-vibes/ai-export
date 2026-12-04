@@ -4,9 +4,9 @@
 Maintainer helper for `ai-export archive --kagi`. It discovers Chrome, Vivaldi,
 Edge, Firefox, and Safari profiles, reads only the Kagi session cookie
 (`assistant_session`, or the legacy `kagi_session`), validates it against the
-Kagi API, and keeps it in memory. On Windows and Linux it prefers the browser
-that handles HTTPS links. See `secrets.md` for the project's single-token
-browser-session override.
+Kagi API, and keeps it in memory. On every platform it prefers the browser
+that handles HTTPS links, then falls back to the default order. See
+`secrets.md` for the project's single-token browser-session override.
 
 Usage:
     ./scripts/kagi-session
@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import shlex
 import shutil
 import sqlite3
@@ -87,6 +88,14 @@ CHROMIUM_BROWSERS = {
 
 DEFAULT_BROWSER_ORDER = ("chrome", "vivaldi", "edge", "firefox", "safari")
 
+# LaunchServices bundle ids for the browsers this helper can read on macOS.
+MACOS_BUNDLE_BROWSERS = {
+    "com.apple.safari": "safari",
+    "com.google.chrome": "chrome",
+    "com.vivaldi.vivaldi": "vivaldi",
+    "org.mozilla.firefox": "firefox",
+}
+
 FIREFOX_PATHS = {
     "Darwin": ("~/Library/Application Support/Firefox/Profiles",),
     "Linux": (
@@ -111,6 +120,30 @@ COOKIE_SQL = (
 
 def normalize(path: str) -> Path:
     return Path(os.path.expandvars(os.path.expanduser(path)))
+
+
+def macos_default_browser() -> str | None:
+    """Map the HTTPS handler in LaunchServices to a browser we can read."""
+    if SYSTEM != "Darwin":
+        return None
+    path = normalize("~/Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist")
+    try:
+        data = plistlib.loads(path.read_bytes())
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return None
+    handlers = data.get("LSHandlers") if isinstance(data, dict) else None
+    if not isinstance(handlers, list):
+        return None
+    # Role-all is the effective HTTPS handler; role-viewer only applies when no role-all entry exists.
+    # Later rows supersede earlier ones. An unsupported default browser falls back to the fixed order.
+    for role in ("LSHandlerRoleAll", "LSHandlerRoleViewer"):
+        for handler in reversed(handlers):
+            if not isinstance(handler, dict) or handler.get("LSHandlerURLScheme") != "https":
+                continue
+            bundle = handler.get(role)
+            if isinstance(bundle, str):
+                return MACOS_BUNDLE_BROWSERS.get(bundle.lower())
+    return None
 
 
 def windows_default_browser() -> str | None:
@@ -218,6 +251,8 @@ def linux_default_browser() -> str | None:
 
 
 def default_browser() -> str | None:
+    if SYSTEM == "Darwin":
+        return macos_default_browser()
     if SYSTEM == "Windows":
         return windows_default_browser()
     if SYSTEM == "Linux":
