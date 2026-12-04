@@ -217,17 +217,18 @@ fn appendWarning(stderr: *std.ArrayList(u8), a: std.mem.Allocator, missing: usiz
 }
 
 pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
-    var session_arg: []const u8 = "";
+    var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList([]const u8) = .empty;
     var only: Only = .all;
     var only_seen = false;
     var as_json = false;
     var want_titles = false;
     var want_redact = false;
+    var inherit = true;
 
     for (args) |arg| {
         if (std.mem.startsWith(u8, arg, "--session=")) {
-            session_arg = arg["--session=".len..];
+            try session_args.append(a, arg["--session=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--only=")) {
@@ -244,6 +245,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             want_titles = true;
         } else if (std.mem.eql(u8, arg, "--redact")) {
             want_redact = true;
+        } else if (std.mem.eql(u8, arg, "--inherit")) {
+            inherit = true;
+        } else if (std.mem.eql(u8, arg, "--no-inherit")) {
+            inherit = false;
         } else {
             return usageFail(a, "unrecognised argument: {s}", .{arg});
         }
@@ -253,18 +258,18 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var loaded = Loaded{};
     var stderr: std.ArrayList(u8) = .empty;
 
-    if (session_arg.len > 0) {
-        const ref = parseSessionRef(session_arg) catch return usageFail(a, "invalid --session selector: {s}", .{session_arg});
+    for (session_args.items) |raw| {
+        const ref = parseSessionRef(raw) catch return usageFail(a, "invalid --session selector: {s}", .{raw});
         const index = loaded.ensure(a, io, env, ref.harness, ref.id) catch |err| switch (err) {
-            error.SessionNotFound => return fail(a, "session not found: {s}\n", .{session_arg}),
-            error.SessionAmbiguous => return fail(a, "session id is ambiguous; pass --session=<harness>/<id>: {s}\n", .{session_arg}),
+            error.SessionNotFound => return fail(a, "session not found: {s}\n", .{raw}),
+            error.SessionAmbiguous => return fail(a, "session id is ambiguous; pass --session=<harness>/<id>: {s}\n", .{raw}),
             error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — harness session stores were not read\n", .{}),
             else => return err,
         };
-        loaded.default_index = index;
+        if (loaded.default_index == null) loaded.default_index = index;
     }
 
-    if (loaded.default_index == null) {
+    if (inherit and loaded.default_index == null) {
         const current = detectCurrent(a, io, home, env, &resolver) catch |err| switch (err) {
             error.SessionNotFound => return fail(a, "unable to detect the current session; pass --session=<id>\n", .{}),
             error.SessionAmbiguous => return fail(a, "several sessions share the newest timestamp; pass --session=<id>\n", .{}),
@@ -320,6 +325,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         }
     }
 
+    if (choices.items.len == 0 and loaded.sessions.items.len == 0) {
+        return fail(a, "no session selected; pass --session=<id> or use --inherit\n", .{});
+    }
+
     var redactor = redact.Redactor.init(a, io, env);
     var title_gen = title_mod.Generator.init(a, io, env);
     if (want_titles and !title_gen.available()) {
@@ -341,10 +350,13 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     if (as_json) {
         var out: std.ArrayList(u8) = .empty;
         var missing: usize = 0;
-        const iter = if (choices.items.len > 0)
-            choices.items
-        else
-            try messageChoicesForSession(a, &loaded, loaded.default_index.?, only);
+        var all_choices: std.ArrayList(Choice) = .empty;
+        const iter: []Choice = if (choices.items.len > 0) choices.items else blk: {
+            for (loaded.sessions.items, 0..) |_, session_index| {
+                try all_choices.appendSlice(a, try messageChoicesForSession(a, &loaded, session_index, only));
+            }
+            break :blk all_choices.items;
+        };
 
         for (iter) |choice| {
             const session = loaded.sessions.items[choice.session];
@@ -415,20 +427,25 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         }
         try appendWarning(&stderr, a, missing);
     } else {
-        const session = loaded.sessions.items[loaded.default_index.?];
-        var messages: std.ArrayList(model.Message) = .empty;
+        var first_session = true;
         var missing: usize = 0;
-        for (session.messages) |message| {
-            if (message.kind == .summary) continue;
-            if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-            if (!roleAllowed(only, message.role)) continue;
-            try messages.append(a, message);
-            if ((try model.isoTime(a, message.time)) == null) missing += 1;
+        for (loaded.sessions.items) |session| {
+            var messages: std.ArrayList(model.Message) = .empty;
+            for (session.messages) |message| {
+                if (message.kind == .summary) continue;
+                if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
+                if (!roleAllowed(only, message.role)) continue;
+                try messages.append(a, message);
+                if ((try model.isoTime(a, message.time)) == null) missing += 1;
+            }
+            if (messages.items.len == 0) continue;
+            var filtered = session;
+            filtered.messages = try messages.toOwnedSlice(a);
+            const text = try render.transcript(a, filtered, options);
+            if (!first_session) try out.appendSlice(a, "\n---\n\n");
+            first_session = false;
+            try out.appendSlice(a, text);
         }
-        var filtered = session;
-        filtered.messages = try messages.toOwnedSlice(a);
-        const text = try render.transcript(a, filtered, options);
-        try out.appendSlice(a, text);
         try appendWarning(&stderr, a, missing);
     }
 

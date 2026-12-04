@@ -71,16 +71,19 @@ ai-export companion .plans/<plan>.session.md   # legacy, updated in place
 
 By default it adds the current session, fills missing timestamps and titles from the body, adds missing messages from sessions available on this machine, applies the local prune cache, and sorts automatically once every entry has a timestamp. Existing entry bodies, titles, and timestamps are never replaced. New companions use `.companion.md`; legacy `.session.md` files are supported without renaming.
 
+`--session` adds whole sessions and `--message` adds specific messages. Both may be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is added; disabling it keeps surgical and prune-only updates from appending new entries.
+
 ```sh
 ai-export companion .plans/<plan>.companion.md --json
 ai-export companion .plans/<plan>.companion.md --json=changes
 ai-export companion .plans/<plan>.companion.md --json --dry-run
+ai-export companion .plans/<plan>.companion.md --no-inherit --message=<message-id>
 ai-export companion .plans/<plan>.companion.md --no-inherit --prune=<message-id>
 ai-export companion .plans/<plan>.companion.md --unprune=<message-id>
 ai-export companion .plans/<plan>.companion.md --prunes
 ```
 
-`--[no-]inherit` controls whether the detected current session is added. It is enabled by default; disabling it keeps surgical and prune-only updates from appending new entries, and only explicit `--session` targets are advanced. `--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+`--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
 
 Prune ids are sensitive. They live only in the local per-companion cache under the platform data directory, never in the repository. See [DESIGN.md](./DESIGN.md#plan-companions).
 
@@ -98,7 +101,7 @@ ai-export view --only=responses
 ai-export view --title --redact
 ```
 
-`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--only-prompts` is an alias for `--only=prompts`.
+`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--only-prompts` is an alias for `--only=prompts`. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
 
 ### inspect raw harness data
 
@@ -111,7 +114,7 @@ ai-export inspect --session=opencode/ses_... --only=responses
 ai-export inspect --session=opencode/ses_... --only-raw
 ```
 
-Records use `type: session|message|response` and include `raw` with the store payload. `--only-raw` emits only the bare payloads. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
+Records use `type: session|message|response` and include `raw` with the store payload. `--only-raw` emits only the bare payloads. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
 
 ### archive sessions
 

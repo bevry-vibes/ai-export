@@ -129,7 +129,7 @@ ai-export companion .plans/<epoch-ms>-<slug>.companion.md
 ai-export companion .plans/<epoch-ms>-<slug>.session.md
 ```
 
-The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=[<harness-id>/]<session-id>` overrides it. `--[no-]inherit` controls whether the detected current session is added; disabling it makes surgical and prune-only updates leave the companion's session set alone and only advances explicit `--session` targets. Existing session ids in the companion are still hydrated when their store is available locally.
+The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=...[<harness-id>/]<session-id>` adds whole sessions and `--message=...[[<harness-id>/]<session-id>/]<message-id>` adds specific messages; both may be repeated, and selections are additive. `--[no-]inherit` applies to companion, view, and inspect: disabling it prevents the detected current session from being added and leaves the companion's session set alone for surgical and prune-only updates. Existing session ids in the companion are still hydrated when their store is available locally.
 
 ### companion entries
 
@@ -175,9 +175,9 @@ Rules:
 - An entry in the cache is removed from the companion.
 - A locally available, non-pruned message missing from the companion is added.
 - A missing message that is pruned is omitted; it is already absent.
-- `--prune=<message-id>` or `--prune=[<harness-id>/]<session-id>/<message-id>` adds a prune and updates the companion.
+- `--prune=...[[<harness-id>/]<session-id>/]<message-id>` adds a prune and updates the companion. A bare message resolves through the companion first, then local sessions.
 - `--[no-]inherit` controls current-session inheritance; disabling it prevents a prune update from appending unrelated entries.
-- `--unprune=...` removes the prune and restores the message when its session is available.
+- `--unprune=...[[<harness-id>/]<session-id>/]<message-id>` removes the prune and restores the message when its session is available.
 - `--prunes` lists the full local cache as JSONL objects with `harness`, `session`, `message`, and `reason`.
 
 ### legacy cache migration
@@ -207,9 +207,9 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 ### view and inspect
 
-`ai-export view` is the raw single-session viewer. It has no cache, no pruning, and no redaction or titles unless `--title` and/or `--redact` are passed. `--json` emits `harness`, `session`, `message`, `type`, `time`, and `body`, with optional `title` and `redactions` keys when those flags are used. `--message` selects `[[<harness-id>/]<session-id>/]<message-id>`, and `--only=prompt|prompts|response|responses` filters entries. `--only-prompts` is an alias for `--only=prompts`.
+`ai-export view` is the raw session viewer. It has no cache, no pruning, and no redaction or titles unless `--title` and/or `--redact` are passed. `--json` emits `harness`, `session`, `message`, `type`, `time`, and `body`, with optional `title` and `redactions` keys when those flags are used. `--session` and `--message` may each be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is used when no session is selected. `--message` selects `[[<harness-id>/]<session-id>/]<message-id>`, and `--only=prompt|prompts|response|responses` filters entries. `--only-prompts` is an alias for `--only=prompts`.
 
-`ai-export inspect` emits raw harness JSONL. It uses `type: session|message|response` and includes `time` and `raw`. `--only-raw` emits only the bare store payloads. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
+`ai-export inspect` emits raw harness JSONL. It uses `type: session|message|response` and includes `time` and `raw`. `--only-raw` emits only the bare store payloads. `--session` and `--message` may each be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is used when no session is selected. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
 
 Never commit `view` output. The companion action is the only committed path and it redacts new entries.
 

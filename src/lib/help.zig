@@ -21,18 +21,22 @@ pub const usage =
     \\    Show this help information.
     \\--version | -V | version
     \\    Print the `ai-export` version.
+    \\--[no-]inherit
+    \\    If omitted or enabled, inherit the current session.
+    \\    If disabled, do not inherit the current session; useful for surgical and prune-only updates.
+    \\    ! Applies to companion, view, and inspect.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
     \\    Create or update a plan companion (`.companion.md`, or legacy `.session.md`).
-    \\    --session=[<harness-id>/]<session-id>
-    \\        Add or target this session. The default is the detected current session.
-    \\    --[no-]inherit
-    \\        If omitted or enabled, inherit the current session.
-    \\        If disabled, do not inherit the current session; useful for surgical and prune-only updates.
-    \\    --prune=[<harness-id>/]<session-id>/<message-id>
+    \\    --session=...[<harness-id>/]<session-id>
+    \\        Add or target this session.
+    \\        ! Unless <inherit> is disabled, then non-pruned messages will be added.
+    \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
+    \\        Add this message.
+    \\    --prune=...[[<harness-id>/]<session-id>/]<message-id>
     \\        Add a message to the local prune cache and remove it from the companion.
-    \\    --unprune=[<harness-id>/]<session-id>/<message-id>
+    \\    --unprune=...[[<harness-id>/]<session-id>/]<message-id>
     \\        Remove a message from the local prune cache.
     \\    --reason=<text>
     \\        Store a reason with this invocation's prunes.
@@ -49,11 +53,12 @@ pub const usage =
     \\        Do not generate missing titles.
     \\
     \\& view [...arguments]
-    \\    Print one session transcript, or selected messages, to STDOUT.
-    \\    --session=[<harness-id>/]<session-id>
-    \\        Print this session. The default is the detected current session.
-    \\    --message=[[<harness-id>/]<session-id>/]<message-id>
-    \\        Print only this message. Repeat for more than one.
+    \\    Print session transcripts, or selected messages, to STDOUT.
+    \\    --session=...[<harness-id>/]<session-id>
+    \\        Print this session.
+    \\        ! Unless <inherit> is disabled, then messages from the detected current session are printed.
+    \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
+    \\        Print this message.
     \\    --only=<prompt[s]|response[s]>
     \\        Keep prompts or responses only.
     \\    --only-prompts
@@ -66,11 +71,12 @@ pub const usage =
     \\        Redact secrets and identity data. No cache.
     \\
     \\& inspect [...arguments]
-    \\    Print raw harness JSONL for a session or selected messages.
-    \\    --session=[<harness-id>/]<session-id>
-    \\        Inspect this session. The default is the detected current session.
-    \\    --message=[[<harness-id>/]<session-id>/]<message-id>
-    \\        Inspect only this message. Repeat for more than one.
+    \\    Print raw harness JSONL for sessions or selected messages.
+    \\    --session=...[<harness-id>/]<session-id>
+    \\        Inspect this session.
+    \\        ! Unless <inherit> is disabled, then messages from the detected current session are inspected.
+    \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
+    \\        Inspect this message.
     \\    --only=<prompt[s]|response[s]>
     \\        Keep prompts or responses only.
     \\    --only-prompts
@@ -84,7 +90,7 @@ pub const usage =
     \\        Ingest an external export. Repeat the option for more than one archive.
     \\    --kagi
     \\        Fetch Kagi Assistant chats. Requires `KAGI_SESSION`.
-    \\    --kagi-share=<share-id>
+    \\    --kagi-share=...<share-id>
     \\        Fetch one public Kagi share.
     \\    --include-temporary
     \\        Keep Kagi threads marked temporary. They are omitted by default.

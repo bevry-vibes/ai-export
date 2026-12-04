@@ -17,6 +17,7 @@ const title_mod = @import("title.zig");
 const cache_mod = @import("cache.zig");
 const platform = @import("platform.zig");
 const help = @import("help.zig");
+const view = @import("view.zig");
 
 pub const Outcome = struct {
     exit: u8 = 0,
@@ -374,6 +375,33 @@ fn addSourceMap(a: std.mem.Allocator, map: *std.StringHashMap(Source), session: 
     }
 }
 
+fn appendLoadedSession(
+    a: std.mem.Allocator,
+    loaded: *std.ArrayList(model.Session),
+    sources: *std.ArrayList(Source),
+    source_map: *std.StringHashMap(Source),
+    loaded_ids: *std.StringHashMap(void),
+    session: model.Session,
+) !void {
+    if (loaded_ids.contains(session.id)) return;
+    try loaded_ids.put(session.id, {});
+    try loaded.append(a, session);
+    for (session.messages) |message| {
+        if (message.id.len == 0) continue;
+        const time = try model.isoTime(a, message.time);
+        const key = try keyOf(a, session.id, message.id);
+        const source = Source{
+            .harness = session.harness,
+            .session = session.id,
+            .message = message.id,
+            .body = message.content,
+            .time = time,
+        };
+        try sources.append(a, source);
+        try source_map.put(key, source);
+    }
+}
+
 fn detectCurrent(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, resolver: *identity.Resolver) !model.Session {
     if (env.get("OPENCODE_SESSION_ID")) |id| {
         if (id.len > 0) {
@@ -409,6 +437,11 @@ fn detectCurrent(a: std.mem.Allocator, io: std.Io, env: *const std.process.Envir
 const Target = struct {
     harness: []const u8 = "",
     id: []const u8,
+};
+
+const MessageArg = struct {
+    raw: []const u8,
+    ref: view.MessageRef,
 };
 
 fn parseTarget(raw: []const u8) Target {
@@ -512,7 +545,7 @@ fn pruneKeyEquals(prune: Prune, session: []const u8, message: []const u8) bool {
     return std.mem.eql(u8, prune.session, session) and std.mem.eql(u8, prune.message, message);
 }
 
-fn resolvePruneTarget(a: std.mem.Allocator, entries: []const Entry, sources: []const Source, raw: []const u8) !Prune {
+fn resolvePruneTarget(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, entries: []const Entry, sources: []const Source, raw: []const u8) !Prune {
     var parts: [3][]const u8 = undefined;
     var count: usize = 0;
     var iter = std.mem.splitScalar(u8, raw, '/');
@@ -546,13 +579,24 @@ fn resolvePruneTarget(a: std.mem.Allocator, entries: []const Entry, sources: []c
         }
         found = .{ .harness = source.harness, .session = source.session, .message = source.message, .reason = "" };
     }
-    _ = a;
+    if (found == null) {
+        // The message may live in a session that was not loaded yet. Use the same scan as view's bare --message.
+        const all = try collect(a, io, env, "", null);
+        for (all.items) |session| {
+            for (session.messages) |message| {
+                if (!std.mem.eql(u8, message.id, parts[0])) continue;
+                if (found != null) return error.MessageAmbiguous;
+                found = .{ .harness = session.harness, .session = session.id, .message = message.id, .reason = "" };
+            }
+        }
+    }
     return found orelse error.MessageNotFound;
 }
 
 pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
     var path: []const u8 = "";
     var session_args: std.ArrayList([]const u8) = .empty;
+    var message_args: std.ArrayList(MessageArg) = .empty;
     var prune_args: std.ArrayList([]const u8) = .empty;
     var unprune_args: std.ArrayList([]const u8) = .empty;
     var reason: []const u8 = "";
@@ -565,6 +609,12 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     for (args) |arg| {
         if (std.mem.startsWith(u8, arg, "--session=")) {
             try session_args.append(a, arg["--session=".len..]);
+        } else if (std.mem.startsWith(u8, arg, "--message=")) {
+            const raw = arg["--message=".len..];
+            try message_args.append(a, .{
+                .raw = raw,
+                .ref = view.parseMessageRef(raw) catch return usageFail(a, "invalid --message selector: {s}", .{raw}),
+            });
         } else if (std.mem.startsWith(u8, arg, "--prune=")) {
             try prune_args.append(a, arg["--prune=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--unprune=")) {
@@ -672,13 +722,16 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var resolver = identity.Resolver.init(a, io, home, env);
     var target_map = std.StringHashMap(void).init(a);
     var targets: std.ArrayList(Target) = .empty;
+    var entry_sessions = std.StringHashMap(void).init(a);
     for (entries.items) |entry| {
+        try entry_sessions.put(entry.session, {});
         if (target_map.contains(entry.session)) continue;
         try target_map.put(entry.session, {});
         try targets.append(a, .{ .harness = entry.harness orelse "", .id = entry.session });
     }
 
     var required = std.StringHashMap(void).init(a);
+    var whole_sessions = std.StringHashMap(void).init(a);
     for (session_args.items) |raw| {
         const target = parseTarget(raw);
         if (target.id.len == 0 or (target.harness.len == 0 and std.mem.indexOfScalar(u8, raw, '/') != null)) {
@@ -689,6 +742,15 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             try targets.append(a, target);
         }
         try required.put(target.id, {});
+        try whole_sessions.put(target.id, {});
+    }
+    for (message_args.items) |item| {
+        if (item.ref.session.len == 0) continue;
+        if (!target_map.contains(item.ref.session)) {
+            try target_map.put(item.ref.session, {});
+            try targets.append(a, .{ .harness = item.ref.harness, .id = item.ref.session });
+        }
+        try required.put(item.ref.session, {});
     }
     if (inherit and session_args.items.len == 0) {
         const current = detectCurrent(a, io, env, &resolver) catch |err| switch (err) {
@@ -703,6 +765,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             try targets.append(a, .{ .harness = current.harness, .id = current.id });
         }
         try required.put(current.id, {});
+        try whole_sessions.put(current.id, {});
     }
 
     var loaded: std.ArrayList(model.Session) = .empty;
@@ -722,30 +785,79 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         if (found.items.len > 1 and target.harness.len == 0) {
             return fail(a, "session id is ambiguous; pass --session=<harness>/<id>: {s}\n", .{target.id});
         }
-        const session = found.items[0];
-        try loaded_ids.put(session.id, {});
-        try loaded.append(a, session);
-        for (session.messages) |message| {
-            if (message.id.len == 0) continue;
-            const time = try model.isoTime(a, message.time);
-            const key = try keyOf(a, session.id, message.id);
-            const source = Source{
-                .harness = session.harness,
-                .session = session.id,
-                .message = message.id,
-                .body = message.content,
-                .time = time,
-            };
-            try sources.append(a, source);
-            try source_map.put(key, source);
+        try appendLoadedSession(a, &loaded, &sources, &source_map, &loaded_ids, found.items[0]);
+    }
+
+    // Resolve --message selectors after their sessions and local sources are loaded.
+    var selected = std.StringHashMap(void).init(a);
+    for (message_args.items) |item| {
+        const ref = item.ref;
+        if (ref.session.len > 0) {
+            var session_index: ?usize = null;
+            for (loaded.items, 0..) |session, index| {
+                if (!std.mem.eql(u8, session.id, ref.session)) continue;
+                if (ref.harness.len > 0 and !std.mem.eql(u8, session.harness, ref.harness)) continue;
+                session_index = index;
+                break;
+            }
+            const index = session_index orelse return fail(a, "session not found: {s}\n", .{ref.session});
+            const session = loaded.items[index];
+            var found = false;
+            for (session.messages) |message| {
+                if (!std.mem.eql(u8, message.id, ref.message)) continue;
+                if (found) return fail(a, "message id is ambiguous within {s}: {s}\n", .{ session.id, ref.message });
+                found = true;
+            }
+            if (!found) return fail(a, "message not found: {s}\n", .{item.raw});
+            try selected.put(try keyOf(a, session.id, ref.message), {});
+            continue;
         }
+
+        var match_session: ?[]const u8 = null;
+        var matches: usize = 0;
+        for (loaded.items) |session| {
+            for (session.messages) |message| {
+                if (!std.mem.eql(u8, message.id, ref.message)) continue;
+                matches += 1;
+                match_session = session.id;
+            }
+        }
+        if (matches == 0) {
+            for (entries.items) |entry| {
+                const message = entry.message orelse continue;
+                if (!std.mem.eql(u8, message, ref.message)) continue;
+                matches += 1;
+                match_session = entry.session;
+            }
+        }
+        if (matches == 0) {
+            const all = collect(a, io, env, ref.harness, null) catch |err| switch (err) {
+                error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — harness session stores were not read\n", .{}),
+                else => return err,
+            };
+            for (all.items) |session| {
+                var session_matches: usize = 0;
+                for (session.messages) |message| {
+                    if (!std.mem.eql(u8, message.id, ref.message)) continue;
+                    session_matches += 1;
+                    matches += 1;
+                    match_session = session.id;
+                }
+                if (session_matches > 0) try appendLoadedSession(a, &loaded, &sources, &source_map, &loaded_ids, session);
+            }
+        }
+        if (matches == 0) return fail(a, "message not found: {s}\n", .{item.raw});
+        if (matches > 1) return fail(a, "message id is ambiguous; pass --message=<session>/<id>: {s}\n", .{item.raw});
+        try selected.put(try keyOf(a, match_session.?, ref.message), {});
     }
 
     for (prune_args.items) |raw| {
-        const target = resolvePruneTarget(a, entries.items, sources.items, raw) catch |err| switch (err) {
+        const target = resolvePruneTarget(a, io, env, entries.items, sources.items, raw) catch |err| switch (err) {
             error.InvalidSelector => return usageFail(a, "invalid --prune selector: {s}", .{raw}),
             error.MessageNotFound => return fail(a, "message not found for --prune: {s}\n", .{raw}),
             error.MessageAmbiguous => return fail(a, "message id is ambiguous for --prune: {s}\n", .{raw}),
+            error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — harness session stores were not read\n", .{}),
+            else => return err,
         };
         var exists = false;
         for (prune_cache.prunes.items) |prune| {
@@ -811,13 +923,14 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         }
     }
 
-    // Add missing messages from locally available sessions. With inheritance disabled, only explicit --session targets advance.
+    // Whole-session targets add every missing message. Message-only targets add just their selection.
     for (loaded.items) |session| {
-        if (!inherit and !required.contains(session.id)) continue;
+        const advance_all = whole_sessions.contains(session.id) or (inherit and entry_sessions.contains(session.id));
         for (session.messages, 0..) |message, message_index| {
             if (message.id.len == 0) continue;
-            if (pruneContains(prune_cache, session.id, message.id)) continue;
             const key = try keyOf(a, session.id, message.id);
+            if (!advance_all and !selected.contains(key)) continue;
+            if (pruneContains(prune_cache, session.id, message.id)) continue;
             if (source_map.contains(key)) {
                 var exists = false;
                 for (entries.items) |entry| {
