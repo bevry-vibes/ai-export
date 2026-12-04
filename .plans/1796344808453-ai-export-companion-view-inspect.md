@@ -3,9 +3,22 @@
 * Assisted-by: OpenCode · DeepSeek V4.1 Flash <opencode-opencodego-deepseekv41flash@local>
 * Companion: [1796344808453-ai-export-companion-view-inspect.companion.md](1796344808453-ai-export-companion-view-inspect.companion.md)
 
-Status: proposed — implement `companion` first, then `view`, then `inspect`. The companion is generated with the new `companion` action after phase 1.
+Status: implemented — `companion`, `view`, and `inspect` are in place; raw inspect coverage is OpenCode; the cross-platform legacy companion is updated. The Windows session still needs canonical times before the first automatic sort.
 
-## Current state
+## Progress
+
+- [x] Add the `companion` action with `.companion.md`, legacy `.session.md`, hydration, reconciliation, sorting, and atomic writes.
+- [x] Normalize message times to ISO 8601 UTC milliseconds; omit missing times without fallback.
+- [x] Fill missing titles from entry bodies; never replace existing titles.
+- [x] Add the local per-companion prune cache, deterministic legacy import, and legacy cache deletion.
+- [x] Add `--json[=changes]`, `--json --dry-run`, `--prune`, `--unprune`, and `--prunes`.
+- [x] Rename `session` to `view`; add `--json`, `--message`, `--only`, `--title`, and `--redact`.
+- [x] Add `inspect` with `type: session|message|response`, raw OpenCode payloads, combined selectors, and `--only-raw`.
+- [x] Update help, README, and DESIGN.
+- [x] Regenerate the cross-platform legacy companion; it now has times for the local session and this implementation session.
+- [ ] Fill the Windows session times on that host and let the first automatic sort run.
+
+## Initial state (before implementation)
 
 - The manual `# update: Linux default browser preference for Kagi` block was removed from the cross-platform `.session.md`.
 - The Kagi commit was amended and no longer touches the companion.
