@@ -84,6 +84,24 @@ fn lineEnd(text: []const u8, start: usize) usize {
     return if (std.mem.indexOfScalar(u8, text[start..], '\n')) |offset| start + offset else text.len;
 }
 
+const Fence = struct {
+    char: u8,
+    len: usize,
+    blank: bool,
+};
+
+/// Recognize a backtick or tilde fence. Its length matters: a shorter fence inside a longer one is content, not a toggle.
+fn fenceMarker(line: []const u8) ?Fence {
+    const trimmed = std.mem.trim(u8, line, " \t\r");
+    if (trimmed.len < 3) return null;
+    const char = trimmed[0];
+    if (char != '`' and char != '~') return null;
+    var len: usize = 0;
+    while (len < trimmed.len and trimmed[len] == char) : (len += 1) {}
+    if (len < 3) return null;
+    return .{ .char = char, .len = len, .blank = std.mem.trim(u8, trimmed[len..], " \t").len == 0 };
+}
+
 fn headingKind(line: []const u8) ?EntryKind {
     if (std.mem.eql(u8, line, "# prompt") or std.mem.startsWith(u8, line, "# prompt: ")) return .prompt;
     if (std.mem.eql(u8, line, "# response") or std.mem.startsWith(u8, line, "# response: ")) return .response;
@@ -164,14 +182,17 @@ fn parseEntry(a: std.mem.Allocator, raw: []const u8, ordinal: usize) !Entry {
 fn parseEntries(a: std.mem.Allocator, text: []const u8) ![]Entry {
     var starts: std.ArrayList(usize) = .empty;
     var pos: usize = 0;
-    var in_fence = false;
+    var fence: ?Fence = null;
     while (pos < text.len) {
         const end = lineEnd(text, pos);
         const line = text[pos..end];
-        const trimmed = std.mem.trim(u8, line, " \t\r");
-        if (std.mem.startsWith(u8, trimmed, "```")) {
-            in_fence = !in_fence;
-        } else if (!in_fence and headingKind(line) != null) {
+        if (fence) |open| {
+            if (fenceMarker(line)) |marker| {
+                if (marker.char == open.char and marker.len >= open.len and marker.blank) fence = null;
+            }
+        } else if (fenceMarker(line)) |open| {
+            fence = open;
+        } else if (headingKind(line) != null) {
             try starts.append(a, pos);
         }
         pos = if (end < text.len) end + 1 else text.len;
@@ -878,7 +899,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         for (visible.items) |entry| {
             const state: State = if (entry.added) .added else .kept;
             if (json_mode == .changes and state == .kept) continue;
-            try writeJsonEntry(a, &out, entry, state, source_map.get(try keyOf(a, entry.session, entry.message orelse "")) , dry_run);
+            try writeJsonEntry(a, &out, entry, state, source_map.get(try keyOf(a, entry.session, entry.message orelse "")), dry_run);
         }
         for (pruned_entries.items) |entry| {
             try writeJsonEntry(a, &out, entry, .pruned, source_map.get(try keyOf(a, entry.session, entry.message orelse "")), dry_run);
@@ -942,6 +963,21 @@ test "parseEntries skips headings inside fences and preserves body trailing spac
     try std.testing.expectEqualStrings("``` text\n# prompt: not an entry\n```\n\nbody two", entries[1].body);
     const serialized = try serializeEntries(a, entries);
     try std.testing.expect(std.mem.indexOf(u8, serialized, "body one  ") != null);
+}
+
+test "parseEntries keeps headings inside a longer nested fence as body text" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const text =
+        "# response: One\n\n``` json\n{ \"agent\": \"a\", \"session\": \"s\", \"message\": \"m1\" }\n```\n\n````markdown\n# prompt: not an entry\n\n``` json\n{ \"harness\": \"opencode\", \"session\": \"s\", \"message\": \"m2\" }\n```\n\n---\n\n# response: not an entry either\n\n``` json\n{ \"agent\": \"a\", \"session\": \"s\", \"message\": \"m3\" }\n```\n````\n\nbody tail\n";
+    const entries = try parseEntries(a, text);
+    try std.testing.expectEqual(@as(usize, 1), entries.len);
+    try std.testing.expectEqualStrings("m1", entries[0].message.?);
+    try std.testing.expectEqualStrings("One", entries[0].title.?);
+    try std.testing.expect(std.mem.indexOf(u8, entries[0].body, "````markdown\n# prompt: not an entry") != null);
+    try std.testing.expect(std.mem.indexOf(u8, entries[0].body, "# response: not an entry either") != null);
+    try std.testing.expect(std.mem.indexOf(u8, entries[0].body, "body tail") != null);
 }
 
 test "entryWithTime inserts the field before the metadata close" {
