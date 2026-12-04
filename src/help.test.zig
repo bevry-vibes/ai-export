@@ -23,10 +23,10 @@ test "help lists the actions and shared groups" {
     try testing.expect(std.mem.indexOf(u8, text, "`ai-export <action> [...arguments] [...options]`") != null);
     try testing.expect(std.mem.indexOf(u8, text, "An action is required: `companion`, `view`, `inspect`, `archive`, or `noise`.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "`ai-export`\n") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "& companion <path>") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "& view [...options]") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "& inspect [...options]") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& companion <path> [...arguments]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& view [...arguments]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& inspect [...arguments]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness] [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
 
     try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);

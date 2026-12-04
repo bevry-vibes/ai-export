@@ -23,7 +23,7 @@ pub const usage =
     \\    Print the `ai-export` version.
     \\
     \\ACTIONS:
-    \\& companion <path>
+    \\& companion <path> [...arguments]
     \\    Create or update a plan companion (`.companion.md`, or legacy `.session.md`).
     \\    --session=[<harness-id>/]<session-id>
     \\        Add or target this session. The default is the detected current session.
@@ -45,7 +45,7 @@ pub const usage =
     \\    --no-titles
     \\        Do not generate missing titles.
     \\
-    \\& view [...options]
+    \\& view [...arguments]
     \\    Print one session transcript, or selected messages, to STDOUT.
     \\    --session=[<harness-id>/]<session-id>
     \\        Print this session. The default is the detected current session.
@@ -62,7 +62,7 @@ pub const usage =
     \\    --redact
     \\        Redact secrets and identity data. No cache.
     \\
-    \\& inspect [...options]
+    \\& inspect [...arguments]
     \\    Print raw harness JSONL for a session or selected messages.
     \\    --session=[<harness-id>/]<session-id>
     \\        Inspect this session. The default is the detected current session.
@@ -75,7 +75,7 @@ pub const usage =
     \\    --only-raw
     \\        Emit only the bare store payloads, without wrappers.
     \\
-    \\& archive [...output] [...harness]
+    \\& archive [...output] [...harness] [...arguments]
     \\    Archive every discovered harness session to Markdown and JSON files.
     \\    --archive=...<path>
     \\        Ingest an external export. Repeat the option for more than one archive.
