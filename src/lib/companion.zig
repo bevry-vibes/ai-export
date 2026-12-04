@@ -559,6 +559,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var json_mode: JsonMode = .none;
     var dry_run = false;
     var no_titles = false;
+    var inherit = true;
     var list_prunes = false;
 
     for (args) |arg| {
@@ -585,6 +586,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             dry_run = true;
         } else if (std.mem.eql(u8, arg, "--no-titles")) {
             no_titles = true;
+        } else if (std.mem.eql(u8, arg, "--inherit")) {
+            inherit = true;
+        } else if (std.mem.eql(u8, arg, "--no-inherit")) {
+            inherit = false;
         } else if (std.mem.eql(u8, arg, "--prunes")) {
             list_prunes = true;
         } else if (std.mem.startsWith(u8, arg, "-")) {
@@ -685,7 +690,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         }
         try required.put(target.id, {});
     }
-    if (session_args.items.len == 0) {
+    if (inherit and session_args.items.len == 0) {
         const current = detectCurrent(a, io, env, &resolver) catch |err| switch (err) {
             error.SessionNotFound => return fail(a, "unable to detect the current session; pass --session=<id>\n", .{}),
             error.AgentDetectUnavailable => return fail(a, "agent-detect is required to detect the current session; install it or pass --session\n", .{}),
@@ -806,8 +811,9 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         }
     }
 
-    // Add missing messages from locally available sessions.
+    // Add missing messages from locally available sessions. With inheritance disabled, only explicit --session targets advance.
     for (loaded.items) |session| {
+        if (!inherit and !required.contains(session.id)) continue;
         for (session.messages, 0..) |message, message_index| {
             if (message.id.len == 0) continue;
             if (pruneContains(prune_cache, session.id, message.id)) continue;

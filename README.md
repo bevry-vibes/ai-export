@@ -69,18 +69,18 @@ ai-export companion .plans/<plan>.companion.md
 ai-export companion .plans/<plan>.session.md   # legacy, updated in place
 ```
 
-It adds the current session, fills missing timestamps and titles from the body, adds missing messages from sessions available on this machine, applies the local prune cache, and sorts automatically once every entry has a timestamp. Existing entry bodies, titles, and timestamps are never replaced. New companions use `.companion.md`; legacy `.session.md` files are supported without renaming.
+By default it adds the current session, fills missing timestamps and titles from the body, adds missing messages from sessions available on this machine, applies the local prune cache, and sorts automatically once every entry has a timestamp. Existing entry bodies, titles, and timestamps are never replaced. New companions use `.companion.md`; legacy `.session.md` files are supported without renaming.
 
 ```sh
 ai-export companion .plans/<plan>.companion.md --json
 ai-export companion .plans/<plan>.companion.md --json=changes
 ai-export companion .plans/<plan>.companion.md --json --dry-run
-ai-export companion .plans/<plan>.companion.md --prune=<message-id>
+ai-export companion .plans/<plan>.companion.md --no-inherit --prune=<message-id>
 ai-export companion .plans/<plan>.companion.md --unprune=<message-id>
 ai-export companion .plans/<plan>.companion.md --prunes
 ```
 
-`--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+`--[no-]inherit` controls whether the detected current session is added. It is enabled by default; disabling it keeps surgical and prune-only updates from appending new entries, and only explicit `--session` targets are advanced. `--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
 
 Prune ids are sensitive. They live only in the local per-companion cache under the platform data directory, never in the repository. See [DESIGN.md](./DESIGN.md#plan-companions).
 

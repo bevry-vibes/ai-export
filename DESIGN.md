@@ -129,7 +129,7 @@ ai-export companion .plans/<epoch-ms>-<slug>.companion.md
 ai-export companion .plans/<epoch-ms>-<slug>.session.md
 ```
 
-The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=[<harness-id>/]<session-id>` overrides it. Existing session ids in the companion are also hydrated when their store is available locally.
+The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=[<harness-id>/]<session-id>` overrides it. `--[no-]inherit` controls whether the detected current session is added; disabling it makes surgical and prune-only updates leave the companion's session set alone and only advances explicit `--session` targets. Existing session ids in the companion are still hydrated when their store is available locally.
 
 ### companion entries
 
@@ -176,6 +176,7 @@ Rules:
 - A locally available, non-pruned message missing from the companion is added.
 - A missing message that is pruned is omitted; it is already absent.
 - `--prune=<message-id>` or `--prune=[<harness-id>/]<session-id>/<message-id>` adds a prune and updates the companion.
+- `--[no-]inherit` controls current-session inheritance; disabling it prevents a prune update from appending unrelated entries.
 - `--unprune=...` removes the prune and restores the message when its session is available.
 - `--prunes` lists the full local cache as JSONL objects with `harness`, `session`, `message`, and `reason`.
 

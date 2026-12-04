@@ -27,6 +27,9 @@ pub const usage =
     \\    Create or update a plan companion (`.companion.md`, or legacy `.session.md`).
     \\    --session=[<harness-id>/]<session-id>
     \\        Add or target this session. The default is the detected current session.
+    \\    --[no-]inherit
+    \\        If omitted or enabled, inherit the current session.
+    \\        If disabled, do not inherit the current session; useful for surgical and prune-only updates.
     \\    --prune=[<harness-id>/]<session-id>/<message-id>
     \\        Add a message to the local prune cache and remove it from the companion.
     \\    --unprune=[<harness-id>/]<session-id>/<message-id>
