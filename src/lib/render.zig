@@ -54,6 +54,10 @@ pub const AttachmentLink = struct {
 
 pub const Options = struct {
     prompts_only: bool = false,
+    /// Include summary entries. View and inspect set this to false.
+    include_summaries: bool = true,
+    /// Add the normalized ISO UTC `time` field to each metadata block.
+    include_time: bool = false,
     /// Fail instead of writing `unknown` when an identity cannot be resolved.
     strict: bool = false,
     agent: ?AgentResolver = null,
@@ -102,7 +106,7 @@ fn appendJsonString(a: std.mem.Allocator, out: *std.ArrayList(u8), value: []cons
     try out.appendSlice(a, encoded);
 }
 
-fn appendMetadata(a: std.mem.Allocator, out: *std.ArrayList(u8), id_key: []const u8, id_value: []const u8, session: Session, message: model.Message) !void {
+fn appendMetadata(a: std.mem.Allocator, out: *std.ArrayList(u8), id_key: []const u8, id_value: []const u8, session: Session, message: model.Message, include_time: bool) !void {
     try out.appendSlice(a, "``` json\n{ \"");
     try out.appendSlice(a, id_key);
     try out.appendSlice(a, "\": ");
@@ -112,6 +116,12 @@ fn appendMetadata(a: std.mem.Allocator, out: *std.ArrayList(u8), id_key: []const
     if (message.id.len > 0) {
         try out.appendSlice(a, ", \"message\": ");
         try appendJsonString(a, out, message.id);
+    }
+    if (include_time) {
+        if (try model.isoTime(a, message.time)) |time| {
+            try out.appendSlice(a, ", \"time\": ");
+            try appendJsonString(a, out, time);
+        }
     }
     try out.appendSlice(a, " }\n```\n\n");
 }
@@ -178,6 +188,51 @@ fn appendGlobalAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links:
     }
 }
 
+/// Render one message entry without a leading or trailing separator.
+/// Returns null when the message is filtered out.
+pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message, message_index: usize, options: Options) !?[]u8 {
+    if (isPruned(options, session, message)) return null;
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    if (message.kind == .summary) {
+        if (options.prompts_only or !options.include_summaries) return null;
+        const pair = if (message.provider.len > 0 or message.model.len > 0)
+            pairOf(message.provider, message.model)
+        else
+            pairOf(session.provider, session.model);
+        const agent = try resolveAgent(session, pair, options);
+        const body = try filteredBody(options, message.content);
+        const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+        try appendHeading(a, &out, "summary", title);
+        try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message, options.include_time);
+        try appendBody(a, &out, body);
+        try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
+    } else if (std.mem.eql(u8, message.role, "user")) {
+        const body = try filteredBody(options, message.content);
+        const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+        try appendHeading(a, &out, "prompt", title);
+        try appendMetadata(a, &out, "harness", session.harness, session, message, options.include_time);
+        try appendBody(a, &out, body);
+        try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
+    } else if (std.mem.eql(u8, message.role, "assistant")) {
+        if (options.prompts_only) return null;
+        const pair = if (message.provider.len > 0 or message.model.len > 0)
+            pairOf(message.provider, message.model)
+        else
+            pairOf(session.provider, session.model);
+        const agent = try resolveAgent(session, pair, options);
+        const body = try filteredBody(options, message.content);
+        const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+        try appendHeading(a, &out, "response", title);
+        try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message, options.include_time);
+        try appendBody(a, &out, body);
+        try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
+    } else {
+        return null;
+    }
+    return try out.toOwnedSlice(a);
+}
+
 /// The one transcript template: the `# prompt`, `# response` or `# summary`
 /// heading, then a JSON metadata block with the harness/agent, session and
 /// optional message ids. Entries after the first are separated by `---`.
@@ -192,44 +247,9 @@ pub fn transcript(a: std.mem.Allocator, session: Session, options: Options) ![]u
         try out.appendSlice(a, "\n\n");
     }
     for (session.messages, 0..) |message, message_index| {
-        if (isPruned(options, session, message)) continue;
-        if (message.kind == .summary) {
-            if (options.prompts_only) continue;
-            const pair = if (message.provider.len > 0 or message.model.len > 0)
-                pairOf(message.provider, message.model)
-            else
-                pairOf(session.provider, session.model);
-            const agent = try resolveAgent(session, pair, options);
-            const body = try filteredBody(options, message.content);
-            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
-            try appendSeparator(a, &out, &first);
-            try appendHeading(a, &out, "summary", title);
-            try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
-            try appendBody(a, &out, body);
-            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
-        } else if (std.mem.eql(u8, message.role, "user")) {
-            const body = try filteredBody(options, message.content);
-            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
-            try appendSeparator(a, &out, &first);
-            try appendHeading(a, &out, "prompt", title);
-            try appendMetadata(a, &out, "harness", session.harness, session, message);
-            try appendBody(a, &out, body);
-            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
-        } else if (std.mem.eql(u8, message.role, "assistant")) {
-            if (options.prompts_only) continue;
-            const pair = if (message.provider.len > 0 or message.model.len > 0)
-                pairOf(message.provider, message.model)
-            else
-                pairOf(session.provider, session.model);
-            const agent = try resolveAgent(session, pair, options);
-            const body = try filteredBody(options, message.content);
-            const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
-            try appendSeparator(a, &out, &first);
-            try appendHeading(a, &out, "response", title);
-            try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message);
-            try appendBody(a, &out, body);
-            try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
-        }
+        const rendered = try entryText(a, session, message, message_index, options) orelse continue;
+        try appendSeparator(a, &out, &first);
+        try out.appendSlice(a, rendered);
     }
     try appendGlobalAttachments(a, &out, options.attachments);
     return out.toOwnedSlice(a);

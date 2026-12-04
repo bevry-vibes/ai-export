@@ -40,7 +40,7 @@ jobs:
         run: |
           chmod +x bin/ai-export-linux-x86_64
           ./bin/ai-export-linux-x86_64 --help >/dev/null
-          ./bin/ai-export-linux-x86_64 session --help >/dev/null
+          ./bin/ai-export-linux-x86_64 view --help >/dev/null
           ./bin/ai-export-linux-x86_64 --version
 
   release:
@@ -61,7 +61,7 @@ jobs:
         run: |
           chmod +x bin/ai-export-linux-x86_64
           ./bin/ai-export-linux-x86_64 --help >/dev/null
-          ./bin/ai-export-linux-x86_64 session --help >/dev/null
+          ./bin/ai-export-linux-x86_64 view --help >/dev/null
           ./bin/ai-export-linux-x86_64 --version
       - name: the release notes come from the tag
         run: |

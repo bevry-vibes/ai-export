@@ -5,7 +5,7 @@
 
 ## problem and goals
 
-Export AI harness chats to plain Markdown and JSON files on disk, and print one session transcript for plan companions. The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never imports conversations into another harness and never needs an API key.
+Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions. The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never imports conversations into another harness and never needs an API key.
 
 ## history
 
@@ -19,8 +19,10 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 - `src/lib/normalize.zig` folds harness-specific message shapes into one form.
 - `src/lib/render.zig` writes the Markdown transcript and the bulk archive files.
 - `src/lib/dedupe.zig` collapses copies and records cross-harness duplicates.
-- `src/lib/session.zig` prints one transcript for a plan companion.
-- `src/lib/redact.zig`, `src/lib/title.zig`, and `src/lib/cache.zig` provide redaction, titles, and the local plan cache.
+- `src/lib/view.zig` prints one session or selected messages to STDOUT.
+- `src/lib/companion.zig` parses, hydrates, prunes, and sorts plan companions.
+- `src/lib/inspect.zig` emits raw OpenCode session and message payloads.
+- `src/lib/redact.zig` and `src/lib/title.zig` provide redaction and titles for new companion entries.
 - `src/lib/noise.zig` and `src/lib/prune.zig` find and delete noise sessions.
 - `src/main.zig` runs the archive pipeline and the action dispatch.
 
@@ -114,42 +116,105 @@ The `.md` file uses one transcript template:
 
 There is no leading `# session` block; every entry carries a JSON metadata block below its heading. The `message` key is omitted when the store has no message id. Entries after the first are separated by `---`. An identity agent-detect cannot resolve renders as `unknown`. `<agent-id>` is agent-detect's alphanumeric id (`<harness>-<provider>-<model>`, e.g. `opencode-opencodego-deepseekv41flash`), resolved per response so deliberate same-prompt/different-model comparisons stay readable.
 
-`<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. Titles are enabled by default for `ai-export session`, matching redaction; pass `--no-titles` to omit the `: <title>` suffix. Bulk `.md` exports keep the headings without titles.
+`<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. `ai-export companion` fills missing titles; pass `--no-titles` to skip generation. Bulk `.md` exports keep the headings without titles.
 
-Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `ai-export session` has no include flags for them. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records (with relative `attachments/<file>` output paths), and every message with its id, role and time. It starts with a `content_hash` (schema `ai-export/3`) over that data, excluding output paths; `--overwrite=changed` uses it to skip an unchanged pair. Downloaded attachments are linked from the Markdown: after the originating message when the source gives a message id, otherwise under a final `# attachments` section. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
+Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `view` and `inspect` exclude summaries as well. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records (with relative `attachments/<file>` output paths), and every message with its id, role and time. It starts with a `content_hash` (schema `ai-export/3`) over that data, excluding output paths; `--overwrite=changed` uses it to skip an unchanged pair. Downloaded attachments are linked from the Markdown: after the originating message when the source gives a message id, otherwise under a final `# attachments` section. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
 
 ## plan companions
 
-`ai-export session` prints one session's transcript to stdout — no files, no attachments, no dedupe — for use as a plan's provenance companion:
+`ai-export companion` creates or updates a flat, chronological companion. New companions use `.companion.md`; legacy `.session.md` files are accepted and updated in place without renaming.
 
 ```sh
-ai-export session >> ".plans/<epoch-ms>-<slug>.session.md"
-ai-export session --only-prompts >> ".plans/<epoch-ms>-<slug>.session.md"
+ai-export companion .plans/<epoch-ms>-<slug>.companion.md
+ai-export companion .plans/<epoch-ms>-<slug>.session.md
 ```
 
-The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=<id>` overrides it and `--harness=<id>` disambiguates. Several sessions sharing the newest minute, or an id present in more than one harness, abort with a list instead of guessing.
+The current session is detected from `OPENCODE_SESSION_ID` or `OPENCLAW_AGENT_SESSION_KEY`, then from the newest session whose cwd matches the working directory in the harness agent-detect reports. `--session=[<harness-id>/]<session-id>` overrides it. Existing session ids in the companion are also hydrated when their store is available locally.
 
-Pass `--cache=<path>` to keep a plan's working cache. It is a local, uncommitted `.json` file with two sections:
+### companion entries
+
+Each prompt, response, or summary is a standalone entry:
+
+````md
+# prompt: <title>
+
+``` json
+{ "harness": "<harness>", "session": "<session-id>", "message": "<message-id>", "time": "2026-12-04T06:48:12.123Z" }
+```
+
+<body>
+````
+
+- `time` is ISO 8601 UTC with milliseconds. It is omitted when the source has no canonical timestamp; no Git, file mtime, or current-time fallback is ever written.
+- Titles live in the heading. Missing titles are generated from the body; existing titles are never replaced.
+- Entry bodies are immutable. Existing entries are never re-rendered or re-redacted. Only missing `time` and title metadata is filled.
+- Missing messages from locally available sessions are added.
+- Entry identity is `(harness, session, message)`. Entries without a message id are left alone with a warning.
+
+### pruning
+
+The local per-companion prune cache is the source of truth:
+
+```text
+<data>/ai-export/companions/<stem>.prune.json
+```
+
+On Linux this is `$XDG_DATA_HOME/ai-export/companions/...` or `~/.local/share/ai-export/companions/...`; macOS uses `~/Library/Application Support/ai-export/companions/...`; Windows uses `%LOCALAPPDATA%\ai-export\companions\...`. The file is created with user-only permissions where supported, is never committed, and is not portable between machines because session stores are machine-bound.
 
 ```json
 {
-  "titles": [
-    ["opencode", "ses_...", "msg_...", "Short heading title"]
-  ],
+  "version": 1,
   "prunes": [
-    ["opencode", "ses_...", "msg_...", "unrelated workstream"],
-    ["opencode", "ses_...", "msg_...", "private"]
+    ["opencode", "ses_...", "msg_...", "unrelated workstream"]
   ]
 }
 ```
 
-`titles` is maintained automatically: `ai-export` reuses a stored `[harness, session, message, title]` tuple instead of calling Desert Ant Title again, and appends new titles as it generates them. `prunes` is maintained by the agent writing the plan; each `[harness, session, message, reason]` tuple omits that message before rendering. Both tuples match exactly, so one cache can cover several sessions without affecting the wrong message. Keep the cache outside the repository (for example under `~/.local/share/ai-export/cache/`), update the prunes as the plan evolves, and pass the same `--cache` every time the companion is regenerated.
+Rules:
 
-Existing `.prompts.md` companions stay as they are; new plans use `.session.md`. Never use `--unsafe` for a committed plan.
+- An entry in the cache is removed from the companion.
+- A locally available, non-pruned message missing from the companion is added.
+- A missing message that is pruned is omitted; it is already absent.
+- `--prune=<message-id>` or `--prune=[<harness-id>/]<session-id>/<message-id>` adds a prune and updates the companion.
+- `--unprune=...` removes the prune and restores the message when its session is available.
+- `--prunes` lists the full local cache as JSONL objects with `harness`, `session`, `message`, and `reason`.
+
+### legacy cache migration
+
+The old `session` cache is detected deterministically from the companion stem:
+
+1. `<data>/ai-export/cache/<stem>.json`
+2. `<home>/.local/share/ai-export/cache/<stem>.json`
+
+When the new prune cache does not exist, titles fill missing headings and prunes seed the new cache. After the new prune cache is written, the legacy cache file or files are deleted. A dry run never imports or deletes. Legacy caches outside these paths are not detected.
+
+### sorting
+
+- If any entry lacks `time`, do not sort. Existing entries keep their order and new entries append at the end.
+- If every entry has `time`, sort automatically by `time` ascending. Equal timestamps keep their previous relative order.
+- The update that fills the last missing timestamp performs the first sort.
+
+### JSON representation
+
+`ai-export companion <path> --json` writes or updates the companion, then emits one JSONL object per message in the representation. `--json=changes` emits only `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+
+```json
+{"harness":"opencode","session":"ses_...","message":"msg_...","body":"...","time":"2026-12-04T06:48:12.123Z","title":"...","redactions":null,"state":"kept"}
+```
+
+`state` is `kept`, `added`, or `pruned`, computed against the projected prune set after this invocation's `--prune`/`--unprune` changes. `pruned` only appears for entries that were in the companion. Prune-cache-only entries that were never in the companion are omitted. `redactions` is true or false only when the raw source is local and the companion body exists after the operation; it is null for pruned entries, projected additions under a dry run, and unavailable sources.
+
+### view and inspect
+
+`ai-export view` is the raw single-session viewer. It has no cache, no pruning, and no redaction or titles unless `--title` and/or `--redact` are passed. `--json` emits `harness`, `session`, `message`, `type`, `time`, and `body`, with optional `title` and `redactions` keys when those flags are used. `--message` selects `[[<harness-id>/]<session-id>/]<message-id>`, and `--only=prompt|prompts|response|responses` filters entries. `--only-prompts` is an alias for `--only=prompts`.
+
+`ai-export inspect` emits raw harness JSONL. It uses `type: session|message|response` and includes `time` and `raw`. `--only-raw` emits only the bare store payloads. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
+
+Never commit `view` output. The companion action is the only committed path and it redacts new entries.
 
 ## redaction, titles, and identity
 
-Every message body is passed through two on-device filters by default, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. `--unsafe` skips both filters and prints a warning; redaction failures abort without printing unredacted text. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); `--no-titles` skips them. On macOS the native Desert Ant CLI is used. On Linux and Windows, where the official CLI does not expose Title, the portable LiteRT build of the same model is used through the `litert-lm` CLI when it is installed; the model path defaults to `<data>/ai-export/models/title.litertlm` and can be overridden with `AI_EXPORT_TITLE_MODEL`, while the executable can be overridden with `LITERT_LM`. This path was validated on Windows 10 x86_64 with `litert-lm` v0.20.1. When no Title provider is available, `session` prints one warning and omits titles rather than failing; a provider that runs and then fails still aborts without printing a partial transcript. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
+`ai-export companion` passes every new message body through two on-device filters before writing it, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); `--no-titles` skips them. `view --redact` applies the same filters on demand, and failure aborts without output. On macOS the native Desert Ant CLI is used. On Linux and Windows, where the official CLI does not expose Title, the portable LiteRT build of the same model is used through the `litert-lm` CLI when it is installed; the model path defaults to `<data>/ai-export/models/title.litertlm` and can be overridden with `AI_EXPORT_TITLE_MODEL`, while the executable can be overridden with `LITERT_LM`. This path was validated on Windows 10 x86_64 with `litert-lm` v0.20.1. When no Title provider is available, `companion` prints one warning and omits missing titles rather than failing; a provider that runs and then fails leaves the entry untitled. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
 
 ## external archives and duplicates
 
@@ -217,7 +282,7 @@ Windows x64 support merged into `desert-ant-cli` main through Desert-Ant-Labs/de
 - The Windows zip holds `desertant.exe` and the DLLs Windows does not ship. Put the folder on PATH or set `DESERTANT` to `desertant.exe`.
 - The CLI needs the Microsoft Visual C++ Redistributable.
 - Redact uses the 24.5MB int8 LiteRT model and caches it under `%TEMP%\desert-ant-models`.
-- `gitleaks` still handles technical secrets. `ai-export session` runs both filters without `--unsafe`.
+- `gitleaks` still handles technical secrets. `ai-export companion` runs both filters before writing new entries.
 - Title is not in the Windows CLI. `ai-export` uses the LiteRT Title model through `litert-lm` as documented above.
 
 The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The merge adds Windows to the CLI and release workflows; the next release will publish the zip.

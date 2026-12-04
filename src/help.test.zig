@@ -21,11 +21,14 @@ test "help keeps the Dorothy section order" {
 test "help lists the actions and shared groups" {
     const text = help.usage;
     try testing.expect(std.mem.indexOf(u8, text, "`ai-export <action> [...arguments] [...options]`") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "An action is required: `archive`, `session`, or `noise`.") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "An action is required: `companion`, `view`, `inspect`, `archive`, or `noise`.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "`ai-export`\n") == null);
+    try testing.expect(std.mem.indexOf(u8, text, "& companion <path>") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& view [...options]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& inspect [...options]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
-    try testing.expect(std.mem.indexOf(u8, text, "& session [...harness]") != null);
+
     try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& noise delete [...output] [...harness] [...sources]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "OUTPUT OPTIONS:") != null);
@@ -36,8 +39,8 @@ test "help lists the actions and shared groups" {
 test "help appends usage errors under ERRORS" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const text = try help.withError(arena.allocator(), "missing action: use `archive`, `session`, or `noise`");
-    try testing.expect(std.mem.endsWith(u8, text, "\nERROR: missing action: use `archive`, `session`, or `noise`\n"));
+    const text = try help.withError(arena.allocator(), "missing action: use `companion`, `view`, `inspect`, `archive`, or `noise`");
+    try testing.expect(std.mem.endsWith(u8, text, "\nERROR: missing action: use `companion`, `view`, `inspect`, `archive`, or `noise`\n"));
     try testing.expect(indexOf(text, "ERROR:") > indexOf(text, "EXAMPLES:"));
 }
 

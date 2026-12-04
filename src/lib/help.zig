@@ -1,7 +1,7 @@
 // Unless explicitly acquired and licensed from Licensor under another
 // license, the contents of this file are subject to the Reciprocal Public
 // License ("RPL") Version 1.5, or subsequent versions as allowed by the RPL,
-// and You may not copy or use this file in either source code or executable
+// and You may not copy or use it in either source code or executable
 // form, except in compliance with the terms and conditions of the RPL.
 //
 // All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
@@ -10,11 +10,11 @@ const std = @import("std");
 
 pub const usage =
     \\ABOUT:
-    \\Archive AI harness chats to Markdown and JSON files, and print one session transcript.
+    \\Archive AI harness chats to Markdown and JSON files, maintain plan companions, and inspect sessions.
     \\
     \\USAGE:
     \\`ai-export <action> [...arguments] [...options]`
-    \\An action is required: `archive`, `session`, or `noise`.
+    \\An action is required: `companion`, `view`, `inspect`, `archive`, or `noise`.
     \\
     \\OPTIONS:
     \\--help | -h | help
@@ -23,18 +23,57 @@ pub const usage =
     \\    Print the `ai-export` version.
     \\
     \\ACTIONS:
-    \\& session [...harness]
-    \\    Print one session transcript to STDOUT.
-    \\    --session=<session-id>
+    \\& companion <path>
+    \\    Create or update a plan companion (`.companion.md`, or legacy `.session.md`).
+    \\    --session=[<harness-id>/]<session-id>
+    \\        Add or target this session. The default is the detected current session.
+    \\    --prune=[<harness-id>/]<session-id>/<message-id>
+    \\        Add a message to the local prune cache and remove it from the companion.
+    \\    --unprune=[<harness-id>/]<session-id>/<message-id>
+    \\        Remove a message from the local prune cache.
+    \\    --reason=<text>
+    \\        Store a reason with this invocation's prunes.
+    \\    --prunes
+    \\        List the local prune cache as JSONL and exit.
+    \\    --json[=all|changes]
+    \\        Write the companion, then emit its JSONL representation.
+    \\        `changes` emits only `added` and `pruned` states.
+    \\    --json --dry-run
+    \\        Emit the JSONL representation without writing.
+    \\    --dry-run
+    \\        Print the projected Markdown companion without writing.
+    \\    --no-titles
+    \\        Do not generate missing titles.
+    \\
+    \\& view [...options]
+    \\    Print one session transcript, or selected messages, to STDOUT.
+    \\    --session=[<harness-id>/]<session-id>
     \\        Print this session. The default is the detected current session.
-    \\    --cache=<path>
-    \\        Use the local title and prune cache.
-    \\    --[no-]titles
-    \\        Generate heading titles with Desert Ant Title. The default is enabled.
+    \\    --message=[[<harness-id>/]<session-id>/]<message-id>
+    \\        Print only this message. Repeat for more than one.
+    \\    --only=<prompt[s]|response[s]>
+    \\        Keep prompts or responses only.
     \\    --only-prompts
-    \\        Print prompts only. Omit responses and summaries.
-    \\    --unsafe
-    \\        Skip secret and identity redaction.
+    \\        Alias for `--only=prompts`.
+    \\    --json
+    \\        Emit JSONL instead of Markdown.
+    \\    --title
+    \\        Generate heading titles. No cache.
+    \\    --redact
+    \\        Redact secrets and identity data. No cache.
+    \\
+    \\& inspect [...options]
+    \\    Print raw harness JSONL for a session or selected messages.
+    \\    --session=[<harness-id>/]<session-id>
+    \\        Inspect this session. The default is the detected current session.
+    \\    --message=[[<harness-id>/]<session-id>/]<message-id>
+    \\        Inspect only this message. Repeat for more than one.
+    \\    --only=<prompt[s]|response[s]>
+    \\        Keep prompts or responses only.
+    \\    --only-prompts
+    \\        Alias for `--only=prompts`.
+    \\    --only-raw
+    \\        Emit only the bare store payloads, without wrappers.
     \\
     \\& archive [...output] [...harness]
     \\    Archive every discovered harness session to Markdown and JSON files.
@@ -73,7 +112,7 @@ pub const usage =
     \\
     \\HARNESS OPTIONS:
     \\--harness=<harness>
-    \\    Limit discovery, archive import, and Kagi to one harness.
+    \\    Limit archive discovery, archive import, and Kagi to one harness.
     \\
     \\NOISE SOURCE OPTIONS:
     \\--from-harness
@@ -89,10 +128,12 @@ pub const usage =
     \\Full registry under `exit status registry` inside `DESIGN.md`
     \\
     \\EXAMPLES:
-    \\`ai-export session`
-    \\    Print the current session transcript.
-    \\`ai-export session --cache="$HOME/.local/share/ai-export/cache/<plan-stem>.json"`
-    \\    Print the current session with cached titles and prunes.
+    \\`ai-export companion .plans/<plan>.companion.md`
+    \\    Add the current session and hydrate the companion.
+    \\`ai-export view --json`
+    \\    Print the current session as JSONL.
+    \\`ai-export inspect --session=opencode/ses_...`
+    \\    Print the raw session and message records.
     \\`ai-export archive`
     \\    Archive every discovered harness session.
     \\`ai-export archive --harness=opencode`

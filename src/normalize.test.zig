@@ -22,6 +22,8 @@ test {
     _ = @import("transcript.test.zig");
     _ = @import("cache.test.zig");
     _ = @import("help.test.zig");
+    _ = @import("lib/companion.zig");
+    _ = @import("lib/view.zig");
     _ = @import("readers.test.zig");
     _ = @import("lib/platform.zig");
     _ = @import("lib/tool.zig");

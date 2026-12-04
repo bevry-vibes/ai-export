@@ -187,6 +187,80 @@ fn isoSecs(raw: []const u8) ?i64 {
     return secs;
 }
 
+/// Parse the common message timestamp shapes into Unix milliseconds.
+/// Numeric values are seconds unless they are large enough to be milliseconds.
+/// ISO values accept `T` or a space, optional fractional seconds, and an optional `Z` or `+HH:MM` offset.
+fn unixMillis(raw: []const u8) ?i64 {
+    const value = std.mem.trim(u8, raw, " \t\r\n");
+    if (value.len == 0) return null;
+    var all_digits = true;
+    for (value) |c| {
+        if (!std.ascii.isDigit(c)) {
+            all_digits = false;
+            break;
+        }
+    }
+    if (all_digits) {
+        const number = std.fmt.parseInt(i64, value, 10) catch return null;
+        if (number < 0) return null;
+        return if (number > 100_000_000_000) number else number * 1000;
+    }
+    if (value.len < 19) return null;
+    if (value[4] != '-' or value[7] != '-' or (value[10] != 'T' and value[10] != ' ')) return null;
+    const year = std.fmt.parseInt(i64, value[0..4], 10) catch return null;
+    const month = std.fmt.parseInt(i64, value[5..7], 10) catch return null;
+    const day = std.fmt.parseInt(i64, value[8..10], 10) catch return null;
+    const hour = std.fmt.parseInt(i64, value[11..13], 10) catch return null;
+    const minute = std.fmt.parseInt(i64, value[14..16], 10) catch return null;
+    const second = std.fmt.parseInt(i64, value[17..19], 10) catch return null;
+    if (month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 60) return null;
+    var millis = (daysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second) * 1000;
+    var i: usize = 19;
+    if (i < value.len and value[i] == '.') {
+        i += 1;
+        var fraction: i64 = 0;
+        var digits: usize = 0;
+        while (i < value.len and std.ascii.isDigit(value[i]) and digits < 3) : (i += 1) {
+            fraction = fraction * 10 + (value[i] - '0');
+            digits += 1;
+        }
+        while (i < value.len and std.ascii.isDigit(value[i])) : (i += 1) {}
+        while (digits < 3) : (digits += 1) fraction *= 10;
+        millis += fraction;
+    }
+    if (i < value.len and (value[i] == '+' or value[i] == '-')) {
+        if (i + 6 > value.len or value[i + 3] != ':') return null;
+        const offset_hours = std.fmt.parseInt(i64, value[i + 1 .. i + 3], 10) catch return null;
+        const offset_minutes = std.fmt.parseInt(i64, value[i + 4 .. i + 6], 10) catch return null;
+        const direction: i64 = if (value[i] == '+') -1 else 1;
+        millis += direction * (offset_hours * 3600 + offset_minutes * 60) * 1000;
+    }
+    if (millis < 0) return null;
+    return millis;
+}
+
+/// Normalize a message timestamp to ISO 8601 UTC with milliseconds: `YYYY-MM-DDTHH:MM:SS.sssZ`.
+/// Returns null when the source has no usable timestamp. It never falls back to the current time.
+pub fn isoTime(a: std.mem.Allocator, raw: []const u8) !?[]u8 {
+    const millis = unixMillis(raw) orelse return null;
+    const secs: u64 = @intCast(@divTrunc(millis, 1000));
+    const milliseconds: u32 = @intCast(@mod(millis, 1000));
+    const epoch: std.time.epoch.EpochSeconds = .{ .secs = secs };
+    const day = epoch.getEpochDay();
+    const year_day = day.calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const day_seconds = epoch.getDaySeconds();
+    return try std.fmt.allocPrint(a, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z", .{
+        year_day.year,
+        @backingInt(month_day.month),
+        @as(u32, month_day.day_index) + 1,
+        day_seconds.getHoursIntoDay(),
+        day_seconds.getMinutesIntoHour(),
+        day_seconds.getSecondsIntoMinute(),
+        milliseconds,
+    });
+}
+
 /// Filesystem-safe UTC timestamp: YYYYMMDDTHHMMSSZ.
 pub fn stamp(a: std.mem.Allocator, io: std.Io, raw: []const u8) ![]u8 {
     var secs: ?u64 = null;
@@ -262,6 +336,19 @@ pub fn hashMessages(messages: []const Message, attachments: []const Attachment) 
 fn nested(obj: std.json.ObjectMap, key: []const u8) ?std.json.ObjectMap {
     const value = obj.get(key) orelse return null;
     return if (value == .object) value.object else null;
+}
+
+test "isoTime normalizes epoch and ISO timestamps to UTC milliseconds" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    try std.testing.expectEqualStrings("2026-12-04T00:40:08.453Z", (try isoTime(a, "1796344808453")).?);
+    try std.testing.expectEqualStrings("2026-12-04T00:40:08.000Z", (try isoTime(a, "2026-12-04T08:40:08+08:00")).?);
+    try std.testing.expectEqualStrings("2026-12-04T00:40:08.123Z", (try isoTime(a, "2026-12-04T00:40:08.123456Z")).?);
+    try std.testing.expectEqualStrings("2026-12-04T00:40:08.000Z", (try isoTime(a, "2026-12-04 00:40:08")).?);
+    try std.testing.expect((try isoTime(a, "")) == null);
+    try std.testing.expect((try isoTime(a, "not a timestamp")) == null);
 }
 
 /// First timestamp-looking value, including common nested `metadata` / `payload`

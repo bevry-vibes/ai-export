@@ -1,6 +1,6 @@
 # ai-export
 
-Export AI harness chats to plain Markdown and JSON files on disk, and print one session transcript.
+Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions.
 
 The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never writes back to a harness otherwise, never imports conversations into another harness, and never needs an API key.
 
@@ -34,14 +34,14 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
-**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export session` also needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) unless you pass `--unsafe` or `--no-titles`; when Desert Ant Title is absent, `session` prints one warning and emits untitled headings instead of failing. On Windows, use a Desert Ant build with Windows support (merged in desert-ant-cli#10, pending release) or the LiteRT bridge; see [DESIGN.md](./DESIGN.md#litert-redact-bridge). Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
+**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export companion` needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) to redact and title new entries; missing Desert Ant Title leaves entries untitled with a warning. `ai-export view` and `ai-export inspect` do not redact or title by default. On Windows, use a Desert Ant build with Windows support (merged in desert-ant-cli#10, pending release) or the LiteRT bridge; see [DESIGN.md](./DESIGN.md#litert-redact-bridge). Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
 
 **Platform support.** macOS, Linux, and Windows are exercised in CI. Windows x86_64 runtime paths were validated on Windows 10; Windows ARM64 remains build-only.
 
 | feature | macOS | Linux | Windows | tools and fallbacks |
 | --- | --- | --- | --- | --- |
 | archive export | yes | yes | yes | `sqlite3` for SQLite stores; missing `sqlite3` skips those stores with a warning |
-| session transcript | yes | yes | yes | `agent-detect`; `gitleaks` + Desert Ant Redact for safety; Desert Ant Title on macOS, or the LiteRT Title model on Linux/Windows (see below) |
+| view / inspect | yes | yes | yes | `agent-detect`; optional `gitleaks` + Desert Ant Redact, and Desert Ant Title or the LiteRT Title model |
 | zip archive import | yes | yes | yes | none — uses Zig's zip reader |
 | noise delete | yes | yes | yes | each harness CLI/API; unsupported harnesses are skipped |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
@@ -60,16 +60,58 @@ The model is 348 MB, plus about 340 MB of LiteRT cache on first use, and is cove
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
-### print one session
+### maintain plan companions
 
-`ai-export session` prints one session transcript to stdout. It writes no files and copies no attachments. Use it as a plan companion:
+`ai-export companion` creates or updates a chronological plan companion:
 
 ```sh
-ai-export session >> ".plans/<epoch-ms>-<slug>.session.md"
-ai-export session --only-prompts >> ".plans/<epoch-ms>-<slug>.session.md"
+ai-export companion .plans/<plan>.companion.md
+ai-export companion .plans/<plan>.session.md   # legacy, updated in place
 ```
 
-The default is the detected current session. Use `--session=<id>` and `--harness=<id>` to select another. Use `--cache=<path>` to reuse titles and prunes, `--no-titles` to omit heading titles, and `--unsafe` to skip redaction. The default behavior is in [DESIGN.md](./DESIGN.md#plan-companions).
+It adds the current session, fills missing timestamps and titles from the body, adds missing messages from sessions available on this machine, applies the local prune cache, and sorts automatically once every entry has a timestamp. Existing entry bodies, titles, and timestamps are never replaced. New companions use `.companion.md`; legacy `.session.md` files are supported without renaming.
+
+```sh
+ai-export companion .plans/<plan>.companion.md --json
+ai-export companion .plans/<plan>.companion.md --json=changes
+ai-export companion .plans/<plan>.companion.md --json --dry-run
+ai-export companion .plans/<plan>.companion.md --prune=<message-id>
+ai-export companion .plans/<plan>.companion.md --unprune=<message-id>
+ai-export companion .plans/<plan>.companion.md --prunes
+```
+
+`--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+
+Prune ids are sensitive. They live only in the local per-companion cache under the platform data directory, never in the repository. See [DESIGN.md](./DESIGN.md#plan-companions).
+
+### view sessions and messages
+
+`ai-export view` prints one session transcript to stdout. It is a raw local viewer: no redaction, titles, or pruning unless explicitly requested.
+
+```sh
+ai-export view
+ai-export view --json
+ai-export view --message=msg_...
+ai-export view --message=ses_.../msg_...
+ai-export view --message=opencode/ses_.../msg_...
+ai-export view --only=responses
+ai-export view --title --redact
+```
+
+`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--only-prompts` is an alias for `--only=prompts`.
+
+### inspect raw harness data
+
+`ai-export inspect` prints raw harness JSONL for a session or selected messages:
+
+```sh
+ai-export inspect --session=opencode/ses_...
+ai-export inspect --message=opencode/ses_.../msg_...
+ai-export inspect --session=opencode/ses_... --only=responses
+ai-export inspect --session=opencode/ses_... --only-raw
+```
+
+Records use `type: session|message|response` and include `raw` with the store payload. `--only-raw` emits only the bare payloads. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
 
 ### archive sessions
 
