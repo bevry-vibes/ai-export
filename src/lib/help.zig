@@ -61,8 +61,6 @@ pub const usage =
     \\        Print this message.
     \\    --only=<prompt[s]|response[s]>
     \\        Keep prompts or responses only.
-    \\    --only-prompts
-    \\        Alias for `--only=prompts`.
     \\    --json
     \\        Emit JSONL instead of Markdown.
     \\    --title
@@ -79,8 +77,6 @@ pub const usage =
     \\        Inspect this message.
     \\    --only=<prompt[s]|response[s]>
     \\        Keep prompts or responses only.
-    \\    --only-prompts
-    \\        Alias for `--only=prompts`.
     \\    --only-raw
     \\        Emit only the bare store payloads, without wrappers.
     \\

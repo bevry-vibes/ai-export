@@ -207,12 +207,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--only=")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
+            if (only_seen) return usageFail(a, "only one --only option may be used", .{});
             only = view.parseOnly(arg["--only=".len..]) orelse return usageFail(a, "invalid --only value: {s}", .{arg["--only=".len..]});
-            only_seen = true;
-        } else if (std.mem.eql(u8, arg, "--only-prompts")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
-            only = .prompts;
             only_seen = true;
         } else if (std.mem.eql(u8, arg, "--only-raw")) {
             only_raw = true;

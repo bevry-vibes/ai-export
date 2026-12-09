@@ -102,7 +102,7 @@ ai-export view --only=responses
 ai-export view --title --redact
 ```
 
-`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--only-prompts` is an alias for `--only=prompts`. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
+`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
 
 ### inspect raw harness data
 
