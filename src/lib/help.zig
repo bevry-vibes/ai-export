@@ -25,8 +25,8 @@ pub const usage =
     \\    If omitted or enabled, inherit the current session or harness.
     \\    If disabled, do not inherit the current session or harness; useful for surgical and prune-only updates.
     \\    ! Applies to companion, view, inspect, and session.
-    \\--dry-run
-    \\    Report without writing.
+    \\--[no-]dry | --dry-run
+    \\    If enabled, print the expected outputs but do not write the expected outputs.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
@@ -113,10 +113,10 @@ pub const usage =
     \\    ! `archive` and `unarchive` use the OpenCode API; `pin` and `unpin` use the OpenCode TUI state file; `delete` uses each harness API.
     \\    --session=...[<harness-id>/]<session-id>
     \\        Target this session. Repeatable; positional selectors are also accepted.
-    \\    --stdin
-    \\        Read JSONL objects with `harness` and `session` fields.
     \\    --harness=<harness>
     \\        Select every session in this harness when no selector or stdin is given.
+    \\    --stdin
+    \\        Read JSONL objects with `harness` and `session` fields.
     \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.

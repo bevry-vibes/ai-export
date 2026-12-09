@@ -30,8 +30,9 @@ test "help lists the actions and shared groups" {
     try testing.expect(std.mem.indexOf(u8, text, "& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "Outputs JSONL objects with only `harness` and `session`.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "Applies to companion, view, inspect, and session.") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "--dry-run\n    Report without writing.") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "--[no-]dry | --dry-run\n    If enabled, print the expected outputs but do not write the expected outputs.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "--[no-]tui") == null);
+    try testing.expect(indexOf(text, "--harness=<harness>\n        Select every session") < indexOf(text, "--stdin\n        Read JSONL objects"));
     try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
 
     try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);

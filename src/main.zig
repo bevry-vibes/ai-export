@@ -358,8 +358,10 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
             from_harness = true;
         } else if (std.mem.eql(u8, arg, "--from-export")) {
             from_export = true;
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
+        } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--dry")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--no-dry")) {
+            dry_run = false;
         } else {
             writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised argument: {s}", .{arg})));
             return 2;
@@ -658,8 +660,10 @@ fn mainInner(init: std.process.Init) !u8 {
             include_temporary = true;
         } else if (std.mem.eql(u8, arg, "--include-noise")) {
             include_noise = true;
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
+        } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--dry")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--no-dry")) {
+            dry_run = false;
         } else if (std.mem.startsWith(u8, arg, "--output=")) {
             output = arg["--output=".len..];
         } else if (std.mem.startsWith(u8, arg, "--harness=")) {

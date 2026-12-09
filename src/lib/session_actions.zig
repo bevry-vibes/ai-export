@@ -361,8 +361,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             no_inherit = false;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             no_inherit = true;
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
+        } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--dry")) {
             dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--no-dry")) {
+            dry_run = false;
         } else if (std.mem.eql(u8, arg, "--rune")) {
             return usageFail(a, "Rune pin is not supported until OpenCode exposes a pin API", .{});
         } else if (std.mem.startsWith(u8, arg, "-")) {
@@ -376,9 +378,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     }
 
     const selected = action orelse return usageFail(a, "missing session action", .{});
-    if (selected.isListing()) {
-        if (want_stdin) return usageFail(a, "--stdin applies only to archive, unarchive, pin, unpin, and delete", .{});
-        if (dry_run) return usageFail(a, "--dry-run applies only to archive, unarchive, pin, unpin, and delete", .{});
+    if (selected.isListing() and want_stdin) {
+        return usageFail(a, "--stdin applies only to archive, unarchive, pin, unpin, and delete", .{});
     }
     if (selected == .delete and selectors.items.len == 0 and !want_stdin) {
         return usageFail(a, "session delete requires --stdin or explicit --session selectors", .{});

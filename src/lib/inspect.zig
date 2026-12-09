@@ -216,8 +216,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             only_seen = true;
         } else if (std.mem.eql(u8, arg, "--only-raw")) {
             only_raw = true;
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
-            // Read-only action: the global dry-run option has no effect.
+        } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--dry") or std.mem.eql(u8, arg, "--no-dry")) {
+            // Read-only action: the global dry option has no effect.
         } else if (std.mem.eql(u8, arg, "--inherit")) {
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {

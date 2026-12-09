@@ -279,7 +279,7 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 - `--include-temporary` keeps Kagi threads marked temporary (`temporary_duration` of `24h`, `7d`, or `30d`). They are omitted by default.
 - `--no-title-generation` skips `fm respond` title summaries.
 - `--include-noise` keeps agent-detect fixture-capture sessions.
-- `--dry-run` reports without writing.
+- `--[no-]dry | --dry-run` prints the expected outputs without writing them. `--no-dry` restores writes.
 - `--help` prints all options.
 
 ## maintainer helpers
