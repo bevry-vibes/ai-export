@@ -25,7 +25,8 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 - `src/lib/redact.zig` and `src/lib/title.zig` provide redaction and titles for new companion entries.
 - `src/lib/noise.zig` and `src/lib/prune.zig` find and delete noise sessions.
 - `src/lib/session_delete.zig` builds and runs the per-harness delete command for explicit and noise deletes.
-- `src/lib/session_actions.zig` archives, pins, and deletes explicitly selected sessions.
+- `src/lib/pin_state.zig` reads the TUI and Rune pin stores and writes the TUI pin file.
+- `src/lib/session_actions.zig` lists, archives, unarchives, pins, unpins, and deletes selected sessions.
 - `src/main.zig` runs the archive pipeline and the action dispatch.
 
 Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). Provider and model identities come from `agent-detect identify` recipe mode; never reimplement or guess them. All modes read the stores read-only except the explicit session and noise actions described below.
@@ -215,21 +216,25 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 Never commit `view` output. The companion action is the only committed path and it redacts new entries.
 
-## session archive, pin, and delete
+## session listing, archive, pin, and delete
 
-`ai-export session archive|pin|delete` changes session state in the harness. Selectors are positional or repeated `--session=...[<harness-id>/]<session-id>`; the action requires at least one selector and never inherits the current session.
+`ai-export session` lists and changes session state in the harness. Selectors are positional or repeated `--session=...[<harness-id>/]<session-id>`. The action uses this selection order: explicit `--session`, `--stdin`, `--harness`, then the detected current harness unless `--no-inherit` is set. If no selection remains, the command returns a usage error.
+
+Listings are `all`, `archived`, `unarchived`, `pinned`, and `unpinned`. They emit one JSONL object per session with only `harness` and `session`, sorted by harness and session id. `--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`.
 
 ```sh
-ai-export session archive opencode/ses_...
-ai-export session pin --session=ses_...
-ai-export session delete opencode/ses_...
+ai-export session unpinned --harness=opencode | ai-export session archive --stdin
+ai-export session archived --harness=opencode | ai-export session unarchive --stdin
+ai-export session pinned --harness=opencode | ai-export session unpin --stdin
 ```
 
-`archive` calls the OpenCode HTTP API (`PATCH /api/session/<id>` with `{"archived":true}`). It never writes `session_v2`, and a legacy OpenCode id that is absent from `session_v2` is reported as unsupported. The call is idempotent.
+`archive` and `unarchive` call the OpenCode HTTP API (`PATCH /api/session/<id>` with `{"archived":true|false}`). They never write `session_v2`. A legacy OpenCode id that is absent from `session_v2` is reported as `ignored`, so a bulk pipeline can finish cleanly. Archived state comes from `time_archived` in OpenCode, Kilo, and ZCode.
 
-`pin` updates the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. It keeps unrelated keys and existing pins, appends the session id when absent, and writes atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pinning is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database.
+The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` ids and Rune's `<data>/rune-opencode/opencode.sqlite` `navigation.pins` ids with `server: sidecar`. Listings read the Rune database only; if a present pin store cannot be read, the listing fails instead of guessing.
 
-`delete` uses the harness's own CLI/API and the same `src/lib/session_delete.zig` path as `ai-export noise delete`. OpenCode uses `opencode session delete`, Kilo `kilo session delete`, Crush `crush session delete --cwd`, Codex `codex delete`, and Cline `cline history delete --session-id`; Goose is skipped because its CLI only confirms interactively. The current session is refused. `--dry-run` reports without calling the harness.
+`pin` and `unpin` update the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. They keep unrelated keys and existing pins, add or remove the session id, and write atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pin writing is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database.
+
+`delete` uses the harness's own CLI/API and the same `src/lib/session_delete.zig` path as `ai-export noise delete`. OpenCode uses `opencode session delete`, Kilo `kilo session delete`, Crush `crush session delete --cwd`, Codex `codex delete`, and Cline `cline history delete --session-id`; Goose is skipped because its CLI only confirms interactively. The current session is refused. A harness-only bulk delete requires `--stdin` or explicit selectors. `--dry-run` reports without calling the harness.
 
 `ai-export noise delete` keeps its discovery, per-harness queues, and export cleanup, but calls the shared delete module for every candidate, so the explicit and noise paths cannot drift.
 
@@ -257,7 +262,7 @@ Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Br
 
 ## safety
 
-Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` uses the OpenCode HTTP API. `ai-export session pin` writes only the OpenCode TUI client preference file, never a session store or the Rune database. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
+Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` and `unarchive` use the OpenCode HTTP API. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the Rune pin database but never write it. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
 
 ## advanced options
 

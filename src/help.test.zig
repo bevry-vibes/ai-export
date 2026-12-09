@@ -27,7 +27,7 @@ test "help lists the actions and shared groups" {
     try testing.expect(std.mem.indexOf(u8, text, "& view [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& inspect [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness] [...arguments]") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "& session archive|pin|delete [...arguments]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& export [...output]") == null);
 
     try testing.expect(std.mem.indexOf(u8, text, "& noise list [...output] [...harness] [...sources]") != null);

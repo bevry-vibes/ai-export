@@ -109,15 +109,22 @@ pub const usage =
     \\    --dry-run
     \\        Discover and report. Write nothing.
     \\
-    \\& session archive|pin|delete [...arguments]
-    \\    Archive, pin, or delete sessions in their harness.
+    \\& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]
+    \\    List, archive, unarchive, pin, unpin, or delete sessions.
+    \\    ! Listings emit JSONL objects with only `harness` and `session`.
     \\    --session=...[<harness-id>/]<session-id>
     \\        Target this session. Repeatable; positional selectors are also accepted.
+    \\    --stdin
+    \\        Read JSONL objects with `harness` and `session` fields.
+    \\    --harness=<harness>
+    \\        Select every session in this harness when no selector or stdin is given.
+    \\    --no-inherit
+    \\        Do not use the detected current harness when no session is selected.
     \\    --dry-run
     \\        Report without changing the harness or the pin store.
-    \\    --no-tui
-    \\        Do not update the OpenCode TUI pin file. Pin has no other target yet.
-    \\    ! archive uses the OpenCode API; pin uses the OpenCode TUI state file; delete uses each harness API.
+    \\    --[no-]tui
+    \\        Update the OpenCode TUI pin file. Pin has no other target yet.
+    \\    ! archive and unarchive use the OpenCode API; pin and unpin use the OpenCode TUI state file; delete uses each harness API.
     \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
@@ -131,7 +138,7 @@ pub const usage =
     \\
     \\HARNESS OPTIONS:
     \\--harness=<harness>
-    \\    Limit archive discovery, archive import, and Kagi to one harness.
+    \\    Limit archive discovery, archive import, Kagi, or a session action to one harness.
     \\
     \\NOISE SOURCE OPTIONS:
     \\--from-harness
@@ -157,6 +164,10 @@ pub const usage =
     \\    Archive every discovered harness session.
     \\`ai-export archive --harness=opencode`
     \\    Archive one harness.
+    \\`ai-export session unpinned --harness=opencode`
+    \\    List every unpinned OpenCode session as JSONL.
+    \\`ai-export session unpinned --harness=opencode | ai-export session archive --stdin`
+    \\    Archive every unpinned OpenCode session.
     \\`ai-export session archive opencode/ses_...`
     \\    Archive one OpenCode session.
     \\`ai-export session pin --session=ses_...`

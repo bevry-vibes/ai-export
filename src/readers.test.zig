@@ -120,6 +120,24 @@ test "opencode archived sessions are hidden from discovery but readable by id" {
     try testing.expectEqual(@as(usize, 1), archived.items[0].messages.len);
     try testing.expectEqualStrings("archived prompt", archived.items[0].messages[0].content);
     try testing.expectEqualStrings("2026-09-08T18:55:32.000Z", archived.items[0].messages[0].time);
+
+    var listed: std.ArrayList(model.Session) = .empty;
+    var listed_stats = readers.Stats{};
+    try readers.collectSqlSessions(a, std.testing.io, &env, &listed, &listed_stats, "opencode", .{ .include_archived = true, .include_empty = true }, null);
+    try testing.expectEqual(@as(usize, 2), listed.items.len);
+    var active_seen = false;
+    var archived_seen = false;
+    for (listed.items) |session| {
+        if (std.mem.eql(u8, session.id, "ses_active")) {
+            active_seen = true;
+            try testing.expect(!session.archived);
+        }
+        if (std.mem.eql(u8, session.id, "ses_archived")) {
+            archived_seen = true;
+            try testing.expect(session.archived);
+        }
+    }
+    try testing.expect(active_seen and archived_seen);
 }
 
 test "store path audit covers macOS, Linux, and Windows roots" {

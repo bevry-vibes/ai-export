@@ -30,6 +30,7 @@ test {
     _ = @import("lib/trash.zig");
     _ = @import("lib/session_actions.zig");
     _ = @import("lib/session_delete.zig");
+    _ = @import("lib/pin_state.zig");
     _ = title;
     _ = redact;
     _ = kagi;

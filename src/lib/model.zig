@@ -107,6 +107,7 @@ pub const Session = struct {
     model: []const u8 = "",
     cwd: []const u8 = "",
     team: []const u8 = "",
+    archived: bool = false,
     quarantined: bool = false,
     link_to: []const u8 = "",
     source_path: []const u8,
