@@ -121,6 +121,7 @@ Read the Rune database only. Do not write it. If a present pin store cannot be r
 - `session unarchived --harness=opencode` now returns 0 rows; `session archived --harness=opencode` returns 46. `session_v2` has 0 rows with `time_archived IS NULL` and 46 with a timestamp.
 - `--dry-run` reports the same selection without API calls or pin-store writes.
 - Rune pin reading succeeds while Rune is closed; the local store has no `navigation.pins` row, so the pinned set is empty.
+- Help lists the full session action set, global `--[no-]inherit` and `--dry-run`, and no `--[no-]tui`. `view`, `inspect`, and `noise list` accept the global dry-run option as a no-op; `noise delete --dry-run` reports without deleting.
 
 ## Follow-up
 

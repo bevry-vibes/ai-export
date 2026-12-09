@@ -239,6 +239,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
             only = .prompts;
             only_seen = true;
+        } else if (std.mem.eql(u8, arg, "--dry-run")) {
+            // Read-only action: the global dry-run option has no effect.
         } else if (std.mem.eql(u8, arg, "--json")) {
             as_json = true;
         } else if (std.mem.eql(u8, arg, "--title")) {

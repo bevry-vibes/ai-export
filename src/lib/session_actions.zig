@@ -78,9 +78,6 @@ const Action = enum {
         };
     }
 
-    fn isPin(self: Action) bool {
-        return self == .pin or self == .unpin;
-    }
 };
 
 fn parseAction(raw: []const u8) ?Action {
@@ -347,8 +344,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var no_inherit = false;
     var want_stdin = false;
     var dry_run = false;
-    var tui = true;
-    var tui_explicit = false;
 
     for (args) |arg| {
         if (action == null and arg.len > 0 and arg[0] != '-') {
@@ -362,16 +357,12 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             if (harness.len == 0) return usageFail(a, "--harness needs a harness id", .{});
         } else if (std.mem.eql(u8, arg, "--stdin")) {
             want_stdin = true;
+        } else if (std.mem.eql(u8, arg, "--inherit")) {
+            no_inherit = false;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             no_inherit = true;
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;
-        } else if (std.mem.eql(u8, arg, "--tui")) {
-            tui = true;
-            tui_explicit = true;
-        } else if (std.mem.eql(u8, arg, "--no-tui")) {
-            tui = false;
-            tui_explicit = true;
         } else if (std.mem.eql(u8, arg, "--rune")) {
             return usageFail(a, "Rune pin is not supported until OpenCode exposes a pin API", .{});
         } else if (std.mem.startsWith(u8, arg, "-")) {
@@ -388,12 +379,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     if (selected.isListing()) {
         if (want_stdin) return usageFail(a, "--stdin applies only to archive, unarchive, pin, unpin, and delete", .{});
         if (dry_run) return usageFail(a, "--dry-run applies only to archive, unarchive, pin, unpin, and delete", .{});
-    }
-    if (selected != .pin and selected != .unpin and tui_explicit) {
-        return usageFail(a, "--tui and --no-tui apply only to pin and unpin", .{});
-    }
-    if (selected.isPin() and !tui) {
-        return usageFail(a, "session {s} has no target when --no-tui is used; OpenCode has no pin API yet", .{selected.verb()});
     }
     if (selected == .delete and selectors.items.len == 0 and !want_stdin) {
         return usageFail(a, "session delete requires --stdin or explicit --session selectors", .{});

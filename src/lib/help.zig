@@ -22,9 +22,11 @@ pub const usage =
     \\--version | -V | version
     \\    Print the `ai-export` version.
     \\--[no-]inherit
-    \\    If omitted or enabled, inherit the current session.
-    \\    If disabled, do not inherit the current session; useful for surgical and prune-only updates.
-    \\    ! Applies to companion, view, and inspect.
+    \\    If omitted or enabled, inherit the current session or harness.
+    \\    If disabled, do not inherit the current session or harness; useful for surgical and prune-only updates.
+    \\    ! Applies to companion, view, inspect, and session.
+    \\--dry-run
+    \\    Report without writing.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
@@ -47,8 +49,6 @@ pub const usage =
     \\        `changes` emits only `added` and `pruned` states.
     \\    --json --dry-run
     \\        Emit the JSONL representation without writing.
-    \\    --dry-run
-    \\        Print the projected Markdown companion without writing.
     \\    --no-titles
     \\        Do not generate missing titles.
     \\
@@ -106,25 +106,17 @@ pub const usage =
     \\        Skip `fm respond` title summaries.
     \\    --include-noise
     \\        Keep agent-detect fixture-capture sessions.
-    \\    --dry-run
-    \\        Discover and report. Write nothing.
     \\
     \\& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]
     \\    List, archive, unarchive, pin, unpin, or delete sessions.
-    \\    ! Listings emit JSONL objects with only `harness` and `session`.
+    \\    Outputs JSONL objects with only `harness` and `session`.
+    \\    ! `archive` and `unarchive` use the OpenCode API; `pin` and `unpin` use the OpenCode TUI state file; `delete` uses each harness API.
     \\    --session=...[<harness-id>/]<session-id>
     \\        Target this session. Repeatable; positional selectors are also accepted.
     \\    --stdin
     \\        Read JSONL objects with `harness` and `session` fields.
     \\    --harness=<harness>
     \\        Select every session in this harness when no selector or stdin is given.
-    \\    --no-inherit
-    \\        Do not use the detected current harness when no session is selected.
-    \\    --dry-run
-    \\        Report without changing the harness or the pin store.
-    \\    --[no-]tui
-    \\        Update the OpenCode TUI pin file. Pin has no other target yet.
-    \\    ! archive and unarchive use the OpenCode API; pin and unpin use the OpenCode TUI state file; delete uses each harness API.
     \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
