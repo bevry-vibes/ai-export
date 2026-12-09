@@ -14,7 +14,7 @@ pub const usage =
     \\
     \\USAGE:
     \\`ai-export <action> [...arguments] [...options]`
-    \\An action is required: `companion`, `view`, `inspect`, `archive`, or `noise`.
+    \\An action is required: `companion`, `view`, `inspect`, `archive`, `session`, or `noise`.
     \\
     \\OPTIONS:
     \\--help | -h | help
@@ -109,6 +109,16 @@ pub const usage =
     \\    --dry-run
     \\        Discover and report. Write nothing.
     \\
+    \\& session archive|pin|delete [...arguments]
+    \\    Archive, pin, or delete sessions in their harness.
+    \\    --session=...[<harness-id>/]<session-id>
+    \\        Target this session. Repeatable; positional selectors are also accepted.
+    \\    --dry-run
+    \\        Report without changing the harness or the pin store.
+    \\    --no-tui
+    \\        Do not update the OpenCode TUI pin file. Pin has no other target yet.
+    \\    ! archive uses the OpenCode API; pin uses the OpenCode TUI state file; delete uses each harness API.
+    \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
     \\
@@ -147,6 +157,12 @@ pub const usage =
     \\    Archive every discovered harness session.
     \\`ai-export archive --harness=opencode`
     \\    Archive one harness.
+    \\`ai-export session archive opencode/ses_...`
+    \\    Archive one OpenCode session.
+    \\`ai-export session pin --session=ses_...`
+    \\    Pin one session in the OpenCode TUI.
+    \\`ai-export session delete opencode/ses_...`
+    \\    Delete one session through the OpenCode CLI.
     \\`ai-export noise list`
     \\    Review noise in both sources.
     \\`ai-export noise delete --from-harness`

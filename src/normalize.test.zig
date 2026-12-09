@@ -28,6 +28,8 @@ test {
     _ = @import("lib/platform.zig");
     _ = @import("lib/tool.zig");
     _ = @import("lib/trash.zig");
+    _ = @import("lib/session_actions.zig");
+    _ = @import("lib/session_delete.zig");
     _ = title;
     _ = redact;
     _ = kagi;

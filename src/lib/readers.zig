@@ -316,10 +316,12 @@ pub const Stats = struct {
     temporary: usize = 0,
 };
 
-/// Narrow a collection to one session (for `ai-export session`). An empty id or cwd means "don't filter on it"; both empty collects everything.
+/// Narrow a collection to one session (for explicit session actions). An empty id or cwd means "don't filter on it"; both empty collects everything.
 pub const Select = struct {
     id: []const u8 = "",
     cwd: []const u8 = "",
+    /// Keep an explicitly selected session even when its transcript has no messages yet.
+    include_empty: bool = false,
 };
 
 fn pathEql(a: std.mem.Allocator, left: []const u8, right: []const u8) bool {
@@ -679,8 +681,11 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                     }
                 }
                 if (messages.items.len == 0) {
-                    stats.skipped += 1;
-                    continue;
+                    const allow_empty = if (select) |sel| sel.include_empty and sel.id.len > 0 else false;
+                    if (!allow_empty) {
+                        stats.skipped += 1;
+                        continue;
+                    }
                 }
                 const title = model.titleOf(obj);
                 const final_title = if (title.len > 0) title else try titleFromMessages(a, messages.items, id);

@@ -23,6 +23,7 @@ const inspect_mod = @import("lib/inspect.zig");
 const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
 const platform = @import("lib/platform.zig");
+const session_actions = @import("lib/session_actions.zig");
 const tool = @import("lib/tool.zig");
 const trash = @import("lib/trash.zig");
 
@@ -552,14 +553,20 @@ fn mainInner(init: std.process.Init) !u8 {
     }
 
     if (positional.items.len == 0) {
-        writeOut(io, try help.withError(a, "missing action: use `companion`, `view`, `inspect`, `archive`, or `noise`"));
+        writeOut(io, try help.withError(a, "missing action: use `companion`, `view`, `inspect`, `archive`, `session`, or `noise`"));
         return 2;
     }
     if (std.mem.eql(u8, positional.items[0], "archive")) {
         _ = positional.orderedRemove(0);
     } else if (std.mem.eql(u8, positional.items[0], "session")) {
-        writeOut(io, try help.withError(a, "session was renamed to view; use `ai-export view`"));
-        return 2;
+        const home = platform.homeDir(env, platform.currentOs()) orelse {
+            writeErr(io, "the home directory is not set\n");
+            return 1;
+        };
+        const outcome = try session_actions.run(a, io, home, env, positional.items[1..]);
+        if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
+        if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
+        return outcome.exit;
     } else if (std.mem.eql(u8, positional.items[0], "companion")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");
