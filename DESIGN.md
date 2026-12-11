@@ -33,7 +33,7 @@ Session-store paths and message shapes come from [agent-detect](https://github.c
 | Family | Harnesses |
 | --- | --- |
 | SQLite session stores | opencode (v2 + legacy parts), kilo, zcode, anythingllm, goose, crush (project-local), copilot (VS Code chat) |
-| JSON session directories | cline, codewhale |
+| JSON session directories | cline, codewhale, freehand |
 | JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
 Adding a store is a table row in `src/lib/readers.zig`. Each row names platform roots (`home`, `data`, `config`, `app_data`) instead of hard-coded home paths, so `XDG_DATA_HOME`/`XDG_CONFIG_HOME` work on Linux, macOS keeps `~/Library/Application Support`, and Windows uses `%USERPROFILE%`, `%APPDATA%`, and `%LOCALAPPDATA%`. Windows store paths and their SQLite schemas were validated on Windows 10 x86_64. Message-shape differences are handled in `src/lib/normalize.zig`, which folds strings, block arrays, nested `message`/`payload`/`request` objects, and `user`/`assistant`/`agent` role spellings into one shape. Qwen's delegated `subagents/` transcripts reuse the parent session id and are not read; the `chats/` transcript is authoritative.
@@ -50,10 +50,15 @@ SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes
 | copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | `%APPDATA%\Code\User\globalStorage\github.copilot-chat\session-store.db` |
 | crush | `<project>/.crush/crush.db` | same | same |
 
-File-store rows (`cline`, `codewhale`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 10. OpenCode v2 archived sessions stay out of general discovery. An explicit session id still reads them, so historical plan companions can hydrate missing timestamps.
+File-store rows (`cline`, `codewhale`, `freehand`, `dsh`, `autoclaw`, `codex`, `claude`, `pi`, `qwen`, `reasonix`) are home-relative on all three systems. The Windows rows were validated against the harnesses that were installed on Windows 10. OpenCode v2 archived sessions stay out of general discovery. An explicit session id still reads them, so historical plan companions can hydrate missing timestamps.
 
 
 The ZCode SQLite database at `~/.zcode/cli/db/db.sqlite` is authoritative. The legacy rollout JSONL files are not read because the database contains every rollout session and also sessions that have no rollout file. The reader uses the `session`, `message`, and `part` tables and accepts only text parts. Provider keys pass to agent-detect unchanged; agent-detect resolves the raw ZCode provider keys through the `zcode` provider variations.
+
+Freehand keeps one directory per session under `~/.freehand/sessions/<id>/`; the terminal and desktop interfaces share the store.
+`transcript.json` is an `items` envelope of `role`/`content` records — tool results are not exported, matching the other stores' text-only shapes — while the `session.json` and `config.json` siblings carry the id/cwd/created stamp and the model/transport/`api_base` the session ran with.
+The transport is never a provider identity on its own: a known preset endpoint host folds first (`openrouter.ai` → openrouter, `generativelanguage.googleapis.com` → google, `amazonaws.com` → amazon-bedrock, `.ai.azure.com` → azure-foundry, …), then the transport's own provider (`anthropic`, `openai-responses` → openai, `copilot` → github-copilot with its `auto` selector folded to copilotfusion for recipe resolution); an `openai-chat` transport on an unknown host stays unresolved.
+Agent-detect recipe mode still canonicalizes the final identity, as everywhere else. A `.trashed-at` sibling marks a runtime-deleted session and excludes it from discovery.
 
 ## open items
 

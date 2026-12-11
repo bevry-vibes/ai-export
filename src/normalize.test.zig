@@ -256,3 +256,17 @@ test "collectAttachments picks up file paths" {
     try testing.expectEqualStrings("photo.png", out.items[0].title);
     try testing.expectEqualStrings("png", out.items[0].extension);
 }
+
+test "freehand items envelope folds user and assistant, skips tool results" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try parse(a, "{\"items\":[{\"role\":\"user\",\"content\":\"hello\"},{\"role\":\"assistant\",\"content\":\"hi\",\"tool_calls\":[{\"id\":\"t1\"}]},{\"role\":\"tool\",\"tool_call_id\":\"t1\",\"content\":\"tool output\"}]}");
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 2), messages.items.len);
+    try testing.expectEqualStrings("user", messages.items[0].role);
+    try testing.expectEqualStrings("hello", messages.items[0].content);
+    try testing.expectEqualStrings("assistant", messages.items[1].role);
+    try testing.expectEqualStrings("hi", messages.items[1].content);
+}

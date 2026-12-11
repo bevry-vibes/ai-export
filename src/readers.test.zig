@@ -269,3 +269,52 @@ test "zip archives import without unzip" {
     try testing.expectEqual(@as(usize, 1), sessions.items[0].messages.len);
     try testing.expectEqualStrings("hello from a zip", sessions.items[0].messages[0].content);
 }
+
+test "freehand file store reads transcript with sibling session and config metadata" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, ".freehand/sessions/20261211-085226-0a36a5");
+    try tmp.dir.createDirPath(std.testing.io, ".freehand/sessions/20261211-090000-trashed1");
+    const home = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", home);
+
+    const session_json =
+        \\{"id":"20261211-085226-0a36a5","cwd":"/tmp/project","project":"/tmp/project","created":"2026-12-11T08:52:26+0800","interactive":true}
+    ;
+    const config_json =
+        \\{"provider":"openai-chat","model":"meta/muse-ember-1.1:free","api_base":"https://openrouter.ai/api/v1","auth":"api_key","api_key_env":"OPENROUTER_API_KEY"}
+    ;
+    const transcript_json =
+        \\{"items":[{"role":"user","content":"<context>\n<environment>\ncwd: /tmp/project</environment></context>"},{"role":"user","content":"Fix the failing test please"},{"role":"assistant","content":"On it","tool_calls":[{"id":"t1","type":"function","function":{"name":"bash"}}]},{"role":"tool","tool_call_id":"t1","content":"tool output"}]}
+    ;
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-085226-0a36a5/session.json", .data = session_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-085226-0a36a5/config.json", .data = config_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-085226-0a36a5/transcript.json", .data = transcript_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-090000-trashed1/session.json", .data = session_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-090000-trashed1/config.json", .data = config_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-090000-trashed1/transcript.json", .data = transcript_json });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-090000-trashed1/.trashed-at", .data = "" });
+
+    var sessions: std.ArrayList(model.Session) = .empty;
+    var stats = readers.Stats{};
+    try readers.collectFileSessions(a, std.testing.io, &env, &sessions, &stats, "freehand", null, null);
+
+    // the trashed twin is skipped; the live session keeps its sibling identity
+    try testing.expectEqual(@as(usize, 1), sessions.items.len);
+    const session = sessions.items[0];
+    try testing.expectEqualStrings("freehand", session.harness);
+    try testing.expectEqualStrings("20261211-085226-0a36a5", session.id);
+    try testing.expectEqualStrings("/tmp/project", session.cwd);
+    try testing.expectEqualStrings("openrouter", session.provider);
+    try testing.expectEqualStrings("meta/muse-ember-1.1:free", session.model);
+    try testing.expectEqualStrings("2026-12-11 00-52", session.stamp);
+    try testing.expectEqualStrings("Fix the failing test please", session.title);
+    try testing.expectEqual(@as(usize, 3), session.messages.len);
+    try testing.expectEqualStrings("assistant", session.messages[2].role);
+    try testing.expectEqualStrings("On it", session.messages[2].content);
+}

@@ -124,7 +124,7 @@ pub fn collectMessages(a: std.mem.Allocator, value: std.json.Value, out: *std.Ar
                 }
             }
             // transcript envelopes hold messages under these keys
-            const keys = [_][]const u8{ "messages", "chat_messages", "records", "data", "payload", "session", "conversation", "chat", "thread", "message", "request", "response", "body" };
+            const keys = [_][]const u8{ "items", "messages", "chat_messages", "records", "data", "payload", "session", "conversation", "chat", "thread", "message", "request", "response", "body" };
             for (keys) |key| {
                 if (obj.get(key)) |item| try collectMessages(a, item, out, depth + 1);
             }
@@ -163,7 +163,7 @@ pub fn collectAttachments(a: std.mem.Allocator, value: std.json.Value, out: *std
                     }
                 }
             }
-            const keys = [_][]const u8{ "attachments", "files", "images", "message", "messages", "content", "parts", "payload", "data", "records" };
+            const keys = [_][]const u8{ "attachments", "files", "images", "message", "messages", "items", "content", "parts", "payload", "data", "records" };
             for (keys) |key| {
                 if (obj.get(key)) |item| try collectAttachments(a, item, out, depth + 1);
             }

@@ -30,6 +30,7 @@ pub const FileSpec = struct {
 pub const file_specs = [_]FileSpec{
     .{ .harness = "cline", .paths = &.{.{ .location = .home, .relative = ".cline/data/sessions" }}, .suffix = ".json", .jsonl = false },
     .{ .harness = "codewhale", .paths = &.{.{ .location = .home, .relative = ".codewhale/sessions" }}, .suffix = ".json", .jsonl = false },
+    .{ .harness = "freehand", .paths = &.{.{ .location = .home, .relative = ".freehand/sessions" }}, .suffix = "transcript.json", .jsonl = false },
     .{ .harness = "dsh", .paths = &.{.{ .location = .home, .relative = ".dsh/sessions" }}, .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "dsh", .paths = &.{.{ .location = .home, .relative = ".dsh/sessions" }}, .suffix = ".jsonl.zstd", .jsonl = true },
     .{ .harness = "autoclaw", .paths = &.{.{ .location = .home, .relative = ".openclaw-autoclaw/agents" }}, .suffix = ".jsonl", .jsonl = true },
@@ -407,7 +408,7 @@ fn rowsOf(a: std.mem.Allocator, bytes: []const u8) []std.json.Value {
 
 fn titleFromMessages(a: std.mem.Allocator, messages: []const Message, fallback: []const u8) ![]const u8 {
     // Control preambles ("user input mode", "AGENTS.md instructions", context summaries) make terrible file names. Prefer the first genuine prompt.
-    const noise = [_][]const u8{ "user input mode", "agents.md", "context summary", "<system", "<environment", "this is a tool result" };
+    const noise = [_][]const u8{ "user input mode", "agents.md", "context summary", "<system", "<environment", "<context", "this is a tool result" };
     for (messages) |message| {
         if (!std.mem.eql(u8, message.role, "user")) continue;
         const first = message.content;
@@ -431,6 +432,92 @@ fn isSessionMeta(obj: std.json.ObjectMap) bool {
         if (std.mem.eql(u8, kind, "session_meta")) return true;
     }
     return false;
+}
+
+/// Fold a Freehand session config's transport + `api_base` onto the provider name its built-in service presets use.
+/// `provider` there is a transport (`openai-responses` | `openai-chat` | `anthropic` | `copilot`), not the provider: the
+/// preset endpoint host names the surface (an OpenRouter preset records `openai-chat` with an `openrouter.ai` base), so a
+/// known preset host wins; otherwise the transport's own provider applies, and `openai-chat` with an unknown host names
+/// none (the empty string leaves the identity unresolved in agent-detect recipe mode — never guessed).
+/// The canonical agent id still comes from agent-detect; this only translates the store's own fields into its vocabulary.
+fn freehandProviderId(provider_field: []const u8, api_base: []const u8) []const u8 {
+    if (api_base.len > 0) {
+        const hosts = [_][2][]const u8{
+            .{ "openrouter.ai", "openrouter" },
+            .{ "generativelanguage.googleapis.com", "google" },
+            .{ "aiplatform.googleapis.com", "google-vertex" },
+            .{ "amazonaws.com", "amazon-bedrock" },
+            .{ ".ai.azure.com", "azure-foundry" },
+            .{ "anthropic.com", "anthropic" },
+            .{ "api.deepseek.com", "deepseek" },
+            .{ "moonshot.ai", "moonshotai" },
+            .{ "moonshot.cn", "moonshotai" },
+            .{ "dashscope", "alibaba" },
+            .{ "api.z.ai", "zai" },
+            .{ "open.bigmodel.cn", "zai" },
+            .{ "api.minimax.io", "minimax" },
+            .{ "api.minimax.cn", "minimax" },
+            .{ "api.x.ai", "xai" },
+            .{ "api.groq.com", "groq" },
+            .{ "api.mistral.ai", "mistral" },
+            .{ "openai.com", "openai" },
+        };
+        for (hosts) |pair| {
+            if (std.mem.indexOf(u8, api_base, pair[0]) != null) return pair[1];
+        }
+    }
+    if (std.mem.eql(u8, provider_field, "anthropic")) return "anthropic";
+    if (std.mem.eql(u8, provider_field, "openai-responses")) return "openai";
+    if (std.mem.eql(u8, provider_field, "copilot")) return "github-copilot";
+    return "";
+}
+
+/// Freehand keeps one directory per session under `~/.freehand/sessions/<id>/`: the transcript is `transcript.json`
+/// (an `items` envelope the generic walk reaches via normalize), while identity lives in the siblings — `session.json`
+/// (id/cwd/created) and `config.json` (model/transport/api_base). A `.trashed-at` marker file means the runtime deleted
+/// the session from its listing, so the export skips it too.
+const FreehandMeta = struct {
+    trashed: bool = false,
+    id: []const u8 = "",
+    cwd: []const u8 = "",
+    created: []const u8 = "",
+    provider: []const u8 = "",
+    model: []const u8 = "",
+};
+
+fn freehandMeta(a: std.mem.Allocator, io: std.Io, transcript_path: []const u8) FreehandMeta {
+    var out = FreehandMeta{};
+    const dir = std.fs.path.dirname(transcript_path) orelse return out;
+    const marker = std.fmt.allocPrint(a, "{s}/.trashed-at", .{dir}) catch return out;
+    if (std.Io.Dir.cwd().statFile(io, marker, .{})) |_| {
+        out.trashed = true;
+    } else |_| {}
+    const session_path = std.fmt.allocPrint(a, "{s}/session.json", .{dir}) catch return out;
+    if (readBounded(a, io, session_path, 1 << 20)) |bytes| {
+        if (parseJson(a, bytes)) |value| {
+            if (value == .object) {
+                out.id = model.idOf(value.object);
+                out.cwd = model.jstr(value.object, "cwd") orelse "";
+                out.created = model.firstTime(value.object);
+                if (out.created.len == 0) out.created = model.jstr(value.object, "created") orelse "";
+            }
+        }
+    } else |_| {}
+    const config_path = std.fmt.allocPrint(a, "{s}/config.json", .{dir}) catch return out;
+    if (readBounded(a, io, config_path, 1 << 20)) |bytes| {
+        if (parseJson(a, bytes)) |value| {
+            if (value == .object) {
+                const transport = model.jstr(value.object, "provider") orelse "";
+                const api_base = model.jstr(value.object, "api_base") orelse "";
+                out.provider = freehandProviderId(transport, api_base);
+                const raw_model = model.jstr(value.object, "model") orelse "";
+                // The copilot transport records its dynamic route as the generic `auto` selector; agent-detect folds that
+                // spelling to its copilotfusion rule inside Copilot sessions, so translate it here for recipe resolution.
+                out.model = if (std.mem.eql(u8, transport, "copilot") and std.mem.eql(u8, raw_model, "auto")) "copilotfusion" else raw_model;
+            }
+        }
+    } else |_| {}
+    return out;
 }
 
 fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) !void {
@@ -458,6 +545,12 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         }
     } else |_| {}
 
+    const fh_meta = if (!spec.jsonl and std.mem.eql(u8, spec.harness, "freehand")) freehandMeta(a, io, path) else FreehandMeta{};
+    if (fh_meta.trashed) {
+        stats.skipped += 1;
+        return;
+    }
+
     if (spec.jsonl) {
         var lines = std.mem.splitScalar(u8, bytes, '\n');
         while (lines.next()) |line| {
@@ -483,6 +576,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         if (meta) |obj| {
             const declared_time = model.firstTime(obj);
             if (declared_time.len > 0) time_raw = declared_time;
+            if (fh_meta.created.len > 0) time_raw = fh_meta.created;
             if (model.jstr(obj, "messages_path")) |messages_path| {
                 if (std.fs.path.isAbsolute(messages_path)) {
                     if (readBounded(a, io, messages_path, 64 << 20)) |mb| {
@@ -503,22 +597,26 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
     }
     const fallback = std.fs.path.stem(std.fs.path.basename(path));
     const declared_title = if (meta) |obj| model.titleOf(obj) else "";
-    const session_id = if (meta) |obj| model.idOf(obj) else "";
+    const session_id = if (fh_meta.id.len > 0) fh_meta.id else if (meta) |obj| model.idOf(obj) else "";
     const title = if (declared_title.len > 0)
         try a.dupe(u8, declared_title)
     else
         try titleFromMessages(a, messages.items, fallback);
-    const provider = if (meta) |obj|
+    const provider = if (fh_meta.provider.len > 0)
+        fh_meta.provider
+    else if (meta) |obj|
         (model.nestedString(obj, "provider") orelse
             model.nestedString(obj, "model_provider") orelse
             model.nestedString(obj, "providerID") orelse "")
     else
         "";
-    const model_name = if (meta) |obj|
+    const model_name = if (fh_meta.model.len > 0)
+        fh_meta.model
+    else if (meta) |obj|
         (model.nestedString(obj, "model") orelse model.nestedString(obj, "modelID") orelse "")
     else
         "";
-    const cwd = if (meta) |obj| (model.nestedString(obj, "cwd") orelse "") else "";
+    const cwd = if (fh_meta.cwd.len > 0) fh_meta.cwd else if (meta) |obj| (model.nestedString(obj, "cwd") orelse "") else "";
     const final_id = try a.dupe(u8, if (session_id.len > 0) session_id else fallback);
     const final_cwd = try a.dupe(u8, cwd);
     if (!matchesSelect(a, select, final_id, final_cwd)) return;

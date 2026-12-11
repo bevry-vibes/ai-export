@@ -179,10 +179,16 @@ fn isoSecs(raw: []const u8) ?i64 {
     }
     if (i < raw.len and (raw[i] == '+' or raw[i] == '-')) {
         const sign: i64 = if (raw[i] == '+') -1 else 1;
-        if (i + 6 > raw.len) return null;
-        const oh = std.fmt.parseInt(i64, raw[i + 1 .. i + 3], 10) catch return null;
-        const om = std.fmt.parseInt(i64, raw[i + 4 .. i + 6], 10) catch return null;
-        secs += sign * (oh * 3600 + om * 60);
+        // Offsets arrive as +HH:MM (ISO) or +HHMM (Freehand's session.json `created` stamp).
+        if (i + 6 <= raw.len and raw[i + 3] == ':') {
+            const oh = std.fmt.parseInt(i64, raw[i + 1 .. i + 3], 10) catch return null;
+            const om = std.fmt.parseInt(i64, raw[i + 4 .. i + 6], 10) catch return null;
+            secs += sign * (oh * 3600 + om * 60);
+        } else if (i + 5 == raw.len) {
+            const oh = std.fmt.parseInt(i64, raw[i + 1 .. i + 3], 10) catch return null;
+            const om = std.fmt.parseInt(i64, raw[i + 3 .. i + 5], 10) catch return null;
+            secs += sign * (oh * 3600 + om * 60);
+        } else return null;
     }
     return secs;
 }
@@ -229,11 +235,17 @@ fn unixMillis(raw: []const u8) ?i64 {
         millis += fraction;
     }
     if (i < value.len and (value[i] == '+' or value[i] == '-')) {
-        if (i + 6 > value.len or value[i + 3] != ':') return null;
-        const offset_hours = std.fmt.parseInt(i64, value[i + 1 .. i + 3], 10) catch return null;
-        const offset_minutes = std.fmt.parseInt(i64, value[i + 4 .. i + 6], 10) catch return null;
         const direction: i64 = if (value[i] == '+') -1 else 1;
-        millis += direction * (offset_hours * 3600 + offset_minutes * 60) * 1000;
+        // Offsets arrive as +HH:MM (ISO) or +HHMM (Freehand's session.json `created` stamp).
+        if (i + 6 <= value.len and value[i + 3] == ':') {
+            const offset_hours = std.fmt.parseInt(i64, value[i + 1 .. i + 3], 10) catch return null;
+            const offset_minutes = std.fmt.parseInt(i64, value[i + 4 .. i + 6], 10) catch return null;
+            millis += direction * (offset_hours * 3600 + offset_minutes * 60) * 1000;
+        } else if (i + 5 == value.len) {
+            const offset_hours = std.fmt.parseInt(i64, value[i + 1 .. i + 3], 10) catch return null;
+            const offset_minutes = std.fmt.parseInt(i64, value[i + 3 .. i + 5], 10) catch return null;
+            millis += direction * (offset_hours * 3600 + offset_minutes * 60) * 1000;
+        } else return null;
     }
     if (millis < 0) return null;
     return millis;
@@ -345,6 +357,7 @@ test "isoTime normalizes epoch and ISO timestamps to UTC milliseconds" {
 
     try std.testing.expectEqualStrings("2026-12-04T00:40:08.453Z", (try isoTime(a, "1796344808453")).?);
     try std.testing.expectEqualStrings("2026-12-04T00:40:08.000Z", (try isoTime(a, "2026-12-04T08:40:08+08:00")).?);
+    try std.testing.expectEqualStrings("2026-12-04T00:40:08.000Z", (try isoTime(a, "2026-12-04T08:40:08+0800")).?);
     try std.testing.expectEqualStrings("2026-12-04T00:40:08.123Z", (try isoTime(a, "2026-12-04T00:40:08.123456Z")).?);
     try std.testing.expectEqualStrings("2026-12-04T00:40:08.000Z", (try isoTime(a, "2026-12-04 00:40:08")).?);
     try std.testing.expect((try isoTime(a, "")) == null);

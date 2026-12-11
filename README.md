@@ -58,7 +58,7 @@ curl -fL -o "$models/title.litertlm" \
 
 The model is 348 MB, plus about 340 MB of LiteRT cache on first use, and is covered by the [Desert Ant Labs Source-Available License](https://license.desertant.com/). `ai-export` finds `litert-lm` on `PATH` and the model at that path automatically. On Windows, put the model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`. Override the executable and model with `LITERT_LM` and `AI_EXPORT_TITLE_MODEL`.
 
-**Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
+**Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, Freehand, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
 ### maintain plan companions
 
