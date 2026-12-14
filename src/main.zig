@@ -457,7 +457,7 @@ fn mainInner(init: std.process.Init) !u8 {
     var only: []const u8 = "";
     var dry_run = false;
     var want_kagi = false;
-    var import_archives = false;
+    var import_archives = true;
     var include_noise = false;
     var include_temporary = false;
     var include_updates = false;
@@ -556,8 +556,6 @@ fn mainInner(init: std.process.Init) !u8 {
             want_kagi = true;
         } else if (std.mem.startsWith(u8, arg, "--kagi-share=")) {
             try share_ids.append(a, arg["--kagi-share=".len..]);
-        } else if (std.mem.eql(u8, arg, "--import-archives")) {
-            import_archives = true;
         } else if (std.mem.eql(u8, arg, "--overwrite")) {
             overwrite = .yes;
         } else if (std.mem.eql(u8, arg, "--no-overwrite")) {
@@ -580,6 +578,10 @@ fn mainInner(init: std.process.Init) !u8 {
             include_temporary = true;
         } else if (std.mem.eql(u8, arg, "--include-noise")) {
             include_noise = true;
+        } else if (std.mem.eql(u8, arg, "--archives")) {
+            import_archives = true;
+        } else if (std.mem.eql(u8, arg, "--no-archives")) {
+            import_archives = false;
         } else if (std.mem.eql(u8, arg, "--include-updates")) {
             include_updates = true;
         } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
