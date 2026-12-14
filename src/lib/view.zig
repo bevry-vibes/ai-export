@@ -112,13 +112,11 @@ pub fn parseOnly(raw: []const u8) ?Only {
     return null;
 }
 
-pub fn messageAllowed(only: Only, message: model.Message) bool {
-    return switch (only) {
-        .all => true,
-        .prompts => std.mem.eql(u8, message.role, "user") and !message.update,
-        .responses => std.mem.eql(u8, message.role, "assistant") and !message.update,
-        .updates => message.update,
-    };
+pub fn messageAllowed(show_prompts: bool, show_responses: bool, show_updates: bool, message: model.Message) bool {
+    if (message.update) return show_updates;
+    if (std.mem.eql(u8, message.role, "user")) return show_prompts;
+    if (std.mem.eql(u8, message.role, "assistant")) return show_responses;
+    return false;
 }
 
 fn appendJsonString(a: std.mem.Allocator, out: *std.ArrayList(u8), value: []const u8) !void {
@@ -232,25 +230,18 @@ fn appendWarning(stderr: *std.ArrayList(u8), a: std.mem.Allocator, missing: usiz
     try stderr.appendSlice(a, try std.fmt.allocPrint(a, "warning: {d} message(s) have no timestamp; time omitted\n", .{missing}));
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool, include_prompts: bool, include_responses: bool, include_updates: bool) !Outcome {
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList([]const u8) = .empty;
-    var only: Only = .all;
-    var only_seen = false;
     var as_json = false;
     var want_redact = false;
     var inherit = true;
-    var include_updates = false;
 
     for (args) |arg| {
         if (std.mem.startsWith(u8, arg, "--session=")) {
             try session_args.append(a, arg["--session=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
-        } else if (std.mem.startsWith(u8, arg, "--only=")) {
-            if (only_seen) return usageFail(a, "only one --only may be used", .{});
-            only = parseOnly(arg["--only=".len..]) orelse return usageFail(a, "invalid --only value: {s}", .{arg["--only=".len..]});
-            only_seen = true;
         } else if (std.mem.eql(u8, arg, "--json")) {
             as_json = true;
         } else if (std.mem.eql(u8, arg, "--redact")) {
@@ -259,16 +250,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             inherit = false;
-        } else if (std.mem.eql(u8, arg, "--updates")) {
-            include_updates = true;
-        } else if (std.mem.eql(u8, arg, "--no-updates")) {
-            include_updates = false;
         } else {
             return usageFail(a, "unrecognised argument: {s}", .{arg});
         }
     }
-
-    if (only == .updates) include_updates = true;
 
     var resolver = identity.Resolver.init(a, io, home, env);
     var loaded = Loaded{};
@@ -358,6 +343,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     const options = render.Options{
         .include_summaries = false,
         .include_updates = include_updates,
+        .include_prompts = include_prompts,
+        .include_responses = include_responses,
         .include_time = true,
         .strict = true,
         .agent = resolver.agentResolver(),
@@ -371,7 +358,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         var all_choices: std.ArrayList(Choice) = .empty;
         const iter: []Choice = if (choices.items.len > 0) choices.items else blk: {
             for (loaded.sessions.items, 0..) |_, session_index| {
-                try all_choices.appendSlice(a, try messageChoicesForSession(a, &loaded, session_index, only));
+                try all_choices.appendSlice(a, try messageChoicesForSession(a, &loaded, session_index, include_prompts, include_responses, include_updates));
             }
             break :blk all_choices.items;
         };
@@ -381,7 +368,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const message = session.messages[choice.message];
             if (message.kind == .summary) return fail(a, "summary entries are not supported by view\n", .{});
             if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) return fail(a, "unsupported message role: {s}\n", .{message.role});
-            if (!messageAllowed(only, message)) return fail(a, "selected message does not match --only\n", .{});
+            if (!messageAllowed(include_prompts, include_responses, include_updates, message)) return fail(a, "selected message does not match --only\n", .{});
             if (message.update and !include_updates) continue;
 
             const raw_body = message.content;
@@ -437,7 +424,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const session = loaded.sessions.items[choice.session];
             const message = session.messages[choice.message];
             if (message.kind == .summary) continue;
-            if (!messageAllowed(only, message)) return fail(a, "selected message does not match --only\n", .{});
+            if (!messageAllowed(include_prompts, include_responses, include_updates, message)) return fail(a, "selected message does not match --only\n", .{});
             const rendered = try render.entryText(a, session, message, choice.message, options) orelse continue;
             if (!first) try out.appendSlice(a, "\n---\n\n");
             first = false;
@@ -453,7 +440,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             for (session.messages) |message| {
                 if (message.kind == .summary) continue;
                 if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-                if (!messageAllowed(only, message)) continue;
+                if (!messageAllowed(include_prompts, include_responses, include_updates, message)) continue;
                 try messages.append(a, message);
                 if ((try model.isoTime(a, message.time)) == null) missing += 1;
             }
@@ -471,13 +458,13 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     return .{ .stdout = try out.toOwnedSlice(a), .stderr = try stderr.toOwnedSlice(a) };
 }
 
-pub fn messageChoicesForSession(a: std.mem.Allocator, loaded: *Loaded, session_index: usize, only: Only) ![]Choice {
+pub fn messageChoicesForSession(a: std.mem.Allocator, loaded: *Loaded, session_index: usize, show_prompts: bool, show_responses: bool, show_updates: bool) ![]Choice {
     const session = loaded.sessions.items[session_index];
     var choices: std.ArrayList(Choice) = .empty;
     for (session.messages, 0..) |message, index| {
         if (message.kind == .summary) continue;
         if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-        if (!messageAllowed(only, message)) continue;
+        if (!messageAllowed(show_prompts, show_responses, show_updates, message)) continue;
         try choices.append(a, .{ .session = session_index, .message = index });
     }
     return choices.toOwnedSlice(a);
@@ -512,11 +499,11 @@ test "only values and message filtering" {
     const prompt = model.Message{ .role = "user" };
     const response = model.Message{ .role = "assistant" };
     const update = model.Message{ .role = "assistant", .update = true };
-    try std.testing.expect(messageAllowed(.prompts, prompt));
-    try std.testing.expect(!messageAllowed(.prompts, response));
-    try std.testing.expect(messageAllowed(.responses, response));
-    try std.testing.expect(!messageAllowed(.responses, prompt));
-    try std.testing.expect(messageAllowed(.updates, update));
-    try std.testing.expect(!messageAllowed(.updates, response));
-    try std.testing.expect(!messageAllowed(.prompts, update));
+    try std.testing.expect(messageAllowed(true, false, false, prompt));
+    try std.testing.expect(!messageAllowed(true, false, false, response));
+    try std.testing.expect(messageAllowed(false, true, false, response));
+    try std.testing.expect(!messageAllowed(false, true, false, prompt));
+    try std.testing.expect(messageAllowed(false, false, true, update));
+    try std.testing.expect(!messageAllowed(false, false, true, response));
+    try std.testing.expect(!messageAllowed(true, false, false, update));
 }

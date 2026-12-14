@@ -29,6 +29,17 @@ pub const usage =
     \\    If omitted or disabled, drop intermediate progress turns and error messages.
     \\    If enabled, include them as `# update` entries.
     \\    ! Applies to companion, view, and archive.
+    \\--[no-]responses
+    \\    If omitted or enabled, include assistant responses.
+    \\    If disabled, drop assistant responses.
+    \\    ! Applies to companion, view, and archive.
+    \\--[no-]prompts
+    \\    If omitted or enabled, include user prompts.
+    \\    If disabled, drop user prompts.
+    \\    ! Applies to companion, view, and archive.
+    \\--only=<prompt[s]|response[s]|update[s]>
+    \\    Keep prompts, responses or updates only.
+    \\    ! Cannot be used with <updates>, <responses>, <prompts>.
     \\--[no-]titles
     \\    If omitted or enabled, generate entry and session titles when Desert Ant Title is available.
     \\    If disabled, leave headings untitled and keep source session titles.
@@ -67,8 +78,6 @@ pub const usage =
     \\        ! Unless <inherit> is disabled, then messages from the detected current session are printed.
     \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
     \\        Print this message.
-    \\    --only=<prompt[s]|response[s]|update[s]>
-    \\        Keep prompts, responses or updates only.
     \\    --json
     \\        Emit JSONL instead of Markdown.
     \\    --redact
@@ -81,8 +90,6 @@ pub const usage =
     \\        ! Unless <inherit> is disabled, then messages from the detected current session are inspected.
     \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
     \\        Inspect this message.
-    \\    --only=<prompt[s]|response[s]|update[s]>
-    \\        Keep prompts, responses or updates only.
     \\    --[no-]raw
     \\        If omitted or disabled, wrap raw records with metadata.
     \\        If enabled, emit only the bare store payloads.

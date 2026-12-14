@@ -58,6 +58,10 @@ pub const Options = struct {
     include_summaries: bool = true,
     /// Include intermediate progress turns and error messages as entries.
     include_updates: bool = false,
+    /// Include user prompt entries.
+    include_prompts: bool = true,
+    /// Include assistant response entries.
+    include_responses: bool = true,
     /// Add the normalized ISO UTC `time` field to each metadata block.
     include_time: bool = false,
     /// Fail instead of writing `unknown` when an identity cannot be resolved.
@@ -195,6 +199,8 @@ fn appendGlobalAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links:
 pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message, message_index: usize, options: Options) !?[]u8 {
     if (isPruned(options, session, message)) return null;
     if (message.update and !options.include_updates) return null;
+    if (!message.update and std.mem.eql(u8, message.role, "user") and !options.include_prompts) return null;
+    if (!message.update and std.mem.eql(u8, message.role, "assistant") and !options.include_responses) return null;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
     if (message.kind == .summary) {
@@ -328,6 +334,8 @@ pub const Writer = struct {
     agent: ?AgentResolver = null,
     title: ?TitleFilter = null,
     include_updates: bool = false,
+    include_prompts: bool = true,
+    include_responses: bool = true,
     written: usize = 0,
     skipped: usize = 0,
     mode: OverwriteMode = .changed,
@@ -427,7 +435,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .attachments = links });
+        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .include_prompts = self.include_prompts, .include_responses = self.include_responses, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {

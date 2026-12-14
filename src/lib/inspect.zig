@@ -194,11 +194,9 @@ fn writeRecord(a: std.mem.Allocator, out: *std.ArrayList(u8), harness: []const u
     try out.appendSlice(a, "}\n");
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, include_prompts: bool, include_responses: bool, include_updates: bool) !Outcome {
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList([]const u8) = .empty;
-    var only: view.Only = .all;
-    var only_seen = false;
     var only_raw = false;
     var inherit = true;
     for (args) |arg| {
@@ -206,10 +204,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             try session_args.append(a, arg["--session=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
-        } else if (std.mem.startsWith(u8, arg, "--only=")) {
-            if (only_seen) return usageFail(a, "only one --only may be used", .{});
-            only = view.parseOnly(arg["--only=".len..]) orelse return usageFail(a, "invalid --only value: {s}", .{arg["--only=".len..]});
-            only_seen = true;
         } else if (std.mem.eql(u8, arg, "--raw")) {
             only_raw = true;
         } else if (std.mem.eql(u8, arg, "--no-raw")) {
@@ -301,7 +295,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
 
     if (choices.items.len == 0) {
         for (loaded.sessions.items) |session| {
-            writeSession(a, io, env, &out, &session_records, db, session, only, only_raw) catch |err| switch (err) {
+            writeSession(a, io, env, &out, &session_records, db, session, only_raw) catch |err| switch (err) {
                 error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
                 error.SessionNotFound => return fail(a, "session not found in the raw store: {s}\n", .{session.id}),
                 error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — raw harness stores were not read\n", .{}),
@@ -309,7 +303,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             };
             for (session.messages) |message| {
                 if (message.kind == .summary) continue;
-                if (!view.messageAllowed(only, message)) continue;
+                if (!view.messageAllowed(include_prompts, include_responses, include_updates, message)) continue;
                 writeMessage(a, io, env, &out, db, session, message, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
                     error.MessageNotFound => return fail(a, "message not found in the raw store: {s}\n", .{message.id}),
@@ -323,9 +317,9 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const session = loaded.sessions.items[choice.session];
             const message = session.messages[choice.message];
             if (message.kind == .summary) continue;
-            if (!view.messageAllowed(only, message)) continue;
+            if (!view.messageAllowed(include_prompts, include_responses, include_updates, message)) continue;
             if (session_args.items.len > 0) {
-                writeSession(a, io, env, &out, &session_records, db, session, only, only_raw) catch |err| switch (err) {
+                writeSession(a, io, env, &out, &session_records, db, session, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
                     error.SessionNotFound => return fail(a, "session not found in the raw store: {s}\n", .{session.id}),
                     error.SqliteUnavailable => return fail(a, "sqlite3 is not installed — raw harness stores were not read\n", .{}),
@@ -343,7 +337,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     return .{ .stdout = try out.toOwnedSlice(a) };
 }
 
-fn writeSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(u8), seen: *std.StringHashMap(void), db: ?[]const u8, session: model.Session, only: view.Only, only_raw: bool) !void {
+fn writeSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(u8), seen: *std.StringHashMap(void), db: ?[]const u8, session: model.Session, only_raw: bool) !void {
     if (!std.mem.eql(u8, session.harness, "opencode")) return error.UnsupportedHarness;
     if (seen.contains(session.id)) return;
     const raw = rawSession(a, io, env, db orelse return error.UnsupportedHarness, session.id) catch |err| switch (err) {
@@ -353,7 +347,6 @@ fn writeSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Enviro
     };
     try writeRecord(a, out, session.harness, session.id, null, "session", null, raw, only_raw);
     try seen.put(session.id, {});
-    _ = only;
 }
 
 fn writeMessage(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, out: *std.ArrayList(u8), db: ?[]const u8, session: model.Session, message: model.Message, only_raw: bool) !void {

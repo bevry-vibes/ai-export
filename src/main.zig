@@ -461,6 +461,8 @@ fn mainInner(init: std.process.Init) !u8 {
     var include_noise = false;
     var include_temporary = false;
     var include_updates = false;
+    var include_prompts = true;
+    var include_responses = true;
     var overwrite: render.OverwriteMode = .changed;
     var archive_paths: std.ArrayList([]const u8) = .empty;
     var share_ids: std.ArrayList([]const u8) = .empty;
@@ -487,6 +489,9 @@ fn mainInner(init: std.process.Init) !u8 {
 
     var title_gen = title_mod.Generator.init(a, io, env);
     var titles = title_gen.available();
+    var only_filter: view_mod.Only = .all;
+    var only_filter_seen = false;
+    var filter_flags_seen = false;
     var action_args: std.ArrayList([]const u8) = .empty;
     for (positional.items) |arg| {
         if (std.mem.eql(u8, arg, "--titles")) {
@@ -497,9 +502,59 @@ fn mainInner(init: std.process.Init) !u8 {
             dry_run = true;
         } else if (std.mem.eql(u8, arg, "--no-dry")) {
             dry_run = false;
+        } else if (std.mem.eql(u8, arg, "--updates")) {
+            include_updates = true;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--no-updates")) {
+            include_updates = false;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--responses")) {
+            include_responses = true;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--no-responses")) {
+            include_responses = false;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--prompts")) {
+            include_prompts = true;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--no-prompts")) {
+            include_prompts = false;
+            filter_flags_seen = true;
+        } else if (std.mem.startsWith(u8, arg, "--only=")) {
+            if (only_filter_seen) {
+                writeOut(io, try help.withError(a, "only one --only may be used"));
+                return 2;
+            }
+            only_filter = view_mod.parseOnly(arg["--only=".len..]) orelse {
+                writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "invalid --only value: {s}", .{arg["--only=".len..]})));
+                return 2;
+            };
+            only_filter_seen = true;
         } else {
             try action_args.append(a, arg);
         }
+    }
+    if (only_filter_seen and filter_flags_seen) {
+        writeOut(io, try help.withError(a, "--only cannot be used with --[no-]updates, --[no-]responses, or --[no-]prompts"));
+        return 2;
+    }
+    switch (only_filter) {
+        .prompts => {
+            include_prompts = true;
+            include_responses = false;
+            include_updates = false;
+        },
+        .responses => {
+            include_prompts = false;
+            include_responses = true;
+            include_updates = false;
+        },
+        .updates => {
+            include_prompts = false;
+            include_responses = false;
+            include_updates = true;
+        },
+        .all => {},
     }
     const argv = action_args.items;
 
@@ -516,7 +571,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles, dry_run);
+        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles, dry_run, include_prompts, include_responses, include_updates);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -525,7 +580,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try inspect_mod.run(a, io, home, env, argv[1..]);
+        const outcome = try inspect_mod.run(a, io, home, env, argv[1..], include_prompts, include_responses, include_updates);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -534,7 +589,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try view_mod.run(a, io, home, env, argv[1..], titles);
+        const outcome = try view_mod.run(a, io, home, env, argv[1..], titles, include_prompts, include_responses, include_updates);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -590,10 +645,6 @@ fn mainInner(init: std.process.Init) !u8 {
             import_archives = true;
         } else if (std.mem.eql(u8, arg, "--no-archives")) {
             import_archives = false;
-        } else if (std.mem.eql(u8, arg, "--updates")) {
-            include_updates = true;
-        } else if (std.mem.eql(u8, arg, "--no-updates")) {
-            include_updates = false;
         } else if (std.mem.startsWith(u8, arg, "--output=")) {
             output = arg["--output=".len..];
         } else if (std.mem.startsWith(u8, arg, "--harness=")) {
@@ -781,7 +832,12 @@ fn mainInner(init: std.process.Init) !u8 {
         if (!gop.found_existing) try harness_list.append(a, session.harness);
     }
     var writer = if (dry_run) null else try render.Writer.init(a, io, output, overwrite, only, harness_list.items, identities.agentResolver(), include_updates);
-    if (writer) |*w| w.title = if (titles) title_gen.titleFilter() else null;
+    if (writer) |*w| {
+        w.title = if (titles) title_gen.titleFilter() else null;
+        w.include_prompts = include_prompts;
+        w.include_responses = include_responses;
+        w.include_updates = include_updates;
+    }
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;
