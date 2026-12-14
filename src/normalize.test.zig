@@ -293,3 +293,25 @@ test "collectMessages skips Cline tool results and thinking blocks" {
     try testing.expectEqualStrings("assistant", messages.items[1].role);
     try testing.expectEqualStrings("hi", messages.items[1].content);
 }
+
+test "collectMessages marks tool turns and errors as updates and strips Cline wrappers" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try parse(a,
+        \\{"messages":[
+        \\  {"role":"user","content":[{"type":"text","text":"<user_input mode=\"act\"><mode_notice>Switched to act.</mode_notice>\nDo the work.</user_input>"}]},
+        \\  {"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"I will check."},{"type":"tool_use","name":"editor","input":{}}],"ts":1,"modelInfo":{"id":"m","provider":"p"}},
+        \\  {"role":"assistant","content":[{"type":"text","text":"Real answer."}],"ts":2,"modelInfo":{"id":"m","provider":"p"}},
+        \\  {"role":"assistant","content":[{"type":"text","text":"failure"}],"metadata":{"displayOnly":true,"displayRole":"error"},"ts":3}
+        \\]}
+    );
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 4), messages.items.len);
+    try testing.expectEqualStrings("Do the work.", messages.items[0].content);
+    try testing.expectEqual(false, messages.items[0].update);
+    try testing.expectEqual(true, messages.items[1].update);
+    try testing.expectEqual(false, messages.items[2].update);
+    try testing.expectEqual(true, messages.items[3].update);
+}

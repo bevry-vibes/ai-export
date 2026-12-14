@@ -284,17 +284,17 @@ test "writer skips unchanged sessions unless overwrite is yes" {
     };
     const session = testSession(&messages);
 
-    var first = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    var first = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
     try first.writeSession(session);
     try testing.expectEqual(@as(usize, 1), first.written);
     try testing.expectEqual(@as(usize, 0), first.skipped);
 
-    var second = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    var second = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
     try second.writeSession(session);
     try testing.expectEqual(@as(usize, 0), second.written);
     try testing.expectEqual(@as(usize, 1), second.skipped);
 
-    var third = try render.Writer.init(a, io, output, false, .no, "", &harnesses, null);
+    var third = try render.Writer.init(a, io, output, false, .no, "", &harnesses, null, false);
     try third.writeSession(session);
     try testing.expectEqual(@as(usize, 0), third.written);
     try testing.expectEqual(@as(usize, 1), third.skipped);
@@ -304,7 +304,7 @@ test "writer skips unchanged sessions unless overwrite is yes" {
         .{ .id = "msg_2", .role = "assistant", .content = "hi again" },
     };
     const changed = testSession(&changed_messages);
-    var fourth = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null);
+    var fourth = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
     try fourth.writeSession(changed);
     try testing.expectEqual(@as(usize, 1), fourth.written);
     try testing.expectEqual(@as(usize, 0), fourth.skipped);
@@ -337,7 +337,7 @@ test "writer clears only the harnesses in scope with overwrite" {
     }
 
     const harnesses = [_][]const u8{"opencode"};
-    var writer = try render.Writer.init(a, io, output, false, .yes, "", &harnesses, null);
+    var writer = try render.Writer.init(a, io, output, false, .yes, "", &harnesses, null, false);
     _ = &writer;
 
     try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
@@ -374,7 +374,7 @@ test "purge with a harness keeps other harnesses" {
     }
 
     const harnesses = [_][]const u8{"opencode"};
-    var writer = try render.Writer.init(a, io, output, true, .changed, "opencode", &harnesses, null);
+    var writer = try render.Writer.init(a, io, output, true, .changed, "opencode", &harnesses, null, false);
     _ = &writer;
 
     try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
@@ -389,4 +389,24 @@ fn existsAt(io: std.Io, root: []const u8, rel: []const u8) !bool {
     defer std.testing.allocator.free(path);
     _ = std.Io.Dir.cwd().statFile(io, path, .{}) catch return false;
     return true;
+}
+
+test "update responses are excluded unless include_updates is set" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var stub = Stub{ .id = "stub-agent" };
+    const messages = [_]model.Message{
+        .{ .id = "u", .role = "user", .content = "question" },
+        .{ .id = "a", .role = "assistant", .content = "I will check.", .update = true },
+        .{ .id = "b", .role = "assistant", .content = "Real answer." },
+    };
+    const session = testSession(&messages);
+    const plain = try render.transcript(a, session, .{ .agent = stubAgent(&stub) });
+    try testing.expect(std.mem.indexOf(u8, plain, "I will check.") == null);
+    try testing.expect(std.mem.indexOf(u8, plain, "Real answer.") != null);
+    const with_updates = try render.transcript(a, session, .{ .agent = stubAgent(&stub), .include_updates = true });
+    try testing.expect(std.mem.indexOf(u8, with_updates, "I will check.") != null);
+    try testing.expect(std.mem.indexOf(u8, with_updates, "# update") != null);
+    try testing.expect(std.mem.indexOf(u8, with_updates, "# response") != null);
 }

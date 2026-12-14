@@ -526,6 +526,7 @@ fn mainInner(init: std.process.Init) !u8 {
     var title_budget: usize = 100;
     var include_noise = false;
     var include_temporary = false;
+    var include_updates = false;
     var overwrite: render.OverwriteMode = .changed;
     var purge = false;
     var archive_paths: std.ArrayList([]const u8) = .empty;
@@ -637,6 +638,10 @@ fn mainInner(init: std.process.Init) !u8 {
             include_temporary = true;
         } else if (std.mem.eql(u8, arg, "--include-noise")) {
             include_noise = true;
+        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+            include_updates = true;
+        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+            include_updates = false;
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;
         } else if (std.mem.startsWith(u8, arg, "--output=")) {
@@ -843,7 +848,7 @@ fn mainInner(init: std.process.Init) !u8 {
         const gop = try harness_seen.getOrPut(session.harness);
         if (!gop.found_existing) try harness_list.append(a, session.harness);
     }
-    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, overwrite, only, harness_list.items, identities.agentResolver());
+    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, overwrite, only, harness_list.items, identities.agentResolver(), include_updates);
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;

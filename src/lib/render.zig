@@ -56,6 +56,8 @@ pub const Options = struct {
     prompts_only: bool = false,
     /// Include summary entries. View and inspect set this to false.
     include_summaries: bool = true,
+    /// Include intermediate progress turns and error messages as entries.
+    include_updates: bool = false,
     /// Add the normalized ISO UTC `time` field to each metadata block.
     include_time: bool = false,
     /// Fail instead of writing `unknown` when an identity cannot be resolved.
@@ -192,6 +194,7 @@ fn appendGlobalAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links:
 /// Returns null when the message is filtered out.
 pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message, message_index: usize, options: Options) !?[]u8 {
     if (isPruned(options, session, message)) return null;
+    if (message.update and !options.include_updates) return null;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
     if (message.kind == .summary) {
@@ -223,7 +226,7 @@ pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message,
         const agent = try resolveAgent(session, pair, options);
         const body = try filteredBody(options, message.content);
         const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
-        try appendHeading(a, &out, "response", title);
+        try appendHeading(a, &out, if (message.update) "update" else "response", title);
         try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message, options.include_time);
         try appendBody(a, &out, body);
         try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
@@ -296,6 +299,7 @@ pub fn sessionHash(a: std.mem.Allocator, session: Session) ![]const u8 {
         hashField(&h, message.provider);
         hashField(&h, message.model);
         hashField(&h, message.content);
+        hashField(&h, if (message.update) "1" else "0");
     }
     for (session.attachments) |attachment| {
         hashField(&h, attachment.title);
@@ -322,15 +326,16 @@ pub const Writer = struct {
     io: std.Io,
     output: []const u8,
     agent: ?AgentResolver = null,
+    include_updates: bool = false,
     written: usize = 0,
     skipped: usize = 0,
     mode: OverwriteMode = .changed,
     attachment_count: usize = 0,
 
-    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8, agent: ?AgentResolver) !Writer {
+    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8, agent: ?AgentResolver, include_updates: bool) !Writer {
         try std.Io.Dir.cwd().createDirPath(io, output);
         const effective: OverwriteMode = if (purge) .yes else mode;
-        var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent, .mode = effective };
+        var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent, .include_updates = include_updates, .mode = effective };
         try self.clean(purge, effective, only, harnesses);
         return self;
     }
@@ -420,7 +425,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent, .attachments = links });
+        return transcript(self.allocator, session, .{ .agent = self.agent, .include_updates = self.include_updates, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {

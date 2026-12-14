@@ -239,6 +239,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var want_titles = false;
     var want_redact = false;
     var inherit = true;
+    var include_updates = false;
 
     for (args) |arg| {
         if (std.mem.startsWith(u8, arg, "--session=")) {
@@ -263,6 +264,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             inherit = false;
+        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+            include_updates = true;
+        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+            include_updates = false;
         } else {
             return usageFail(a, "unrecognised argument: {s}", .{arg});
         }
@@ -354,6 +359,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     const title_filter: ?render.TitleFilter = if (want_titles) title_gen.titleFilter() else null;
     const options = render.Options{
         .include_summaries = false,
+        .include_updates = include_updates,
         .include_time = true,
         .strict = true,
         .agent = resolver.agentResolver(),
@@ -378,6 +384,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             if (message.kind == .summary) return fail(a, "summary entries are not supported by view\n", .{});
             if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) return fail(a, "unsupported message role: {s}\n", .{message.role});
             if (!roleAllowed(only, message.role)) return fail(a, "selected message does not match --only\n", .{});
+            if (message.update and !include_updates) continue;
 
             const raw_body = message.content;
             var body = raw_body;

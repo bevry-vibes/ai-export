@@ -113,6 +113,16 @@ The `.md` file uses one transcript template:
 
 ---
 
+# update: <title>
+
+``` json
+{ "agent": "<agent-id>", "session": "<session-id>", "message": "<message-id>" }
+```
+
+...
+
+---
+
 # summary: <title>
 
 ``` json
@@ -122,11 +132,13 @@ The `.md` file uses one transcript template:
 ...
 ````
 
-There is no leading `# session` block; every entry carries a JSON metadata block below its heading. The `message` key is omitted when the store has no message id. Entries after the first are separated by `---`. An identity agent-detect cannot resolve renders as `unknown`. `<agent-id>` is agent-detect's alphanumeric id (`<harness>-<provider>-<model>`, e.g. `opencode-opencodego-deepseekv41flash`), resolved per response so deliberate same-prompt/different-model comparisons stay readable.
+There is no leading `# session` block; every entry carries a JSON metadata block below its heading. `# update` marks an intermediate turn or error kept by `--include-updates`. The `message` key is omitted when the store has no message id. Entries after the first are separated by `---`. An identity agent-detect cannot resolve renders as `unknown`. `<agent-id>` is agent-detect's alphanumeric id (`<harness>-<provider>-<model>`, e.g. `opencode-opencodego-deepseekv41flash`), resolved per response so deliberate same-prompt/different-model comparisons stay readable.
 
 `<title>` is the short Desert Ant Title result for that entry, generated from the redacted body. `ai-export companion` fills missing titles; pass `--no-titles` to skip generation. Bulk `.md` exports keep the headings without titles.
 
-Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `view` and `inspect` exclude summaries as well. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records (with relative `attachments/<file>` output paths), and every message with its id, role and time. It starts with a `content_hash` (schema `ai-export/3`) over that data, excluding output paths; `--overwrite=changed` uses it to skip an unchanged pair. Downloaded attachments are linked from the Markdown: after the originating message when the source gives a message id, otherwise under a final `# attachments` section. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
+Only assistant text is rendered. System and developer messages, reasoning, tool calls and tool results are excluded by design; `view` and `inspect` exclude summaries as well.
+
+An assistant message is an **update**, not a proper answer, when its store marks it `displayOnly`/error, or when its content carries tool-call/tool-result blocks (Cline, Codex, Claude, Freehand, and the other JSON stores) or a tool part in a SQLite store (OpenCode, Kilo, ZCode, Goose, Crush). Rendering drops updates by default, leaving prompts and final answers; `--include-updates` keeps them as `# update` entries, distinct from answers. Cline's `<user_input>` wrapper and `<mode_notice>` injections are stripped from prompt bodies. The `.json` file holds all metadata: session id, title, harness, provider, model, working directory, source store, timestamp, attachment records (with relative `attachments/<file>` output paths), and every message with its id, role and time. It starts with a `content_hash` (schema `ai-export/3`) over that data, excluding output paths; `--overwrite=changed` uses it to skip an unchanged pair. Downloaded attachments are linked from the Markdown: after the originating message when the source gives a message id, otherwise under a final `# attachments` section. Kagi upload URLs are downloaded with the session cookie and written into the harness's `attachments/` directory; no other harness currently exposes attachment files.
 
 ## plan companions
 
@@ -155,7 +167,7 @@ Each prompt, response, or summary is a standalone entry:
 
 - `time` is ISO 8601 UTC with milliseconds. It is omitted when the source has no canonical timestamp; no Git, file mtime, or current-time fallback is ever written.
 - Titles live in the heading. Missing titles are generated from the body; existing titles are never replaced.
-- Entry bodies are immutable. Existing entries are never re-rendered or re-redacted. Only missing `time` and title metadata is filled.
+- Entry bodies are immutable. Existing entries are never re-rendered or re-redacted. Only missing `time` and title metadata is filled. Updates already in a companion are removed only by an explicit prune or by regenerating the companion from scratch.
 - Missing messages from locally available sessions are added.
 - Entry identity is `(harness, session, message)`. Entries without a message id are left alone with a warning.
 
@@ -215,7 +227,7 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 ### view and inspect
 
-`ai-export view` is the raw session viewer. It has no cache, no pruning, and no redaction or titles unless `--title` and/or `--redact` are passed. `--json` emits `harness`, `session`, `message`, `type`, `time`, and `body`, with optional `title` and `redactions` keys when those flags are used. `--session` and `--message` may each be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is used when no session is selected. `--message` selects `[[<harness-id>/]<session-id>/]<message-id>`, and `--only=prompt|prompts|response|responses` filters entries. `--only-prompts` is an alias for `--only=prompts`.
+`ai-export view` is the raw session viewer. It has no cache, no pruning, and no redaction or titles unless `--title` and/or `--redact` are passed. `--json` emits `harness`, `session`, `message`, `type`, `time`, and `body`, with optional `title` and `redactions` keys when those flags are used. `--session` and `--message` may each be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is used when no session is selected. `--message` selects `[[<harness-id>/]<session-id>/]<message-id>`, and `--only=prompt|prompts|response|responses` filters entries. `--only-prompts` is an alias for `--only=prompts`. `--include-updates` keeps intermediate turns and errors; by default they are filtered from both Markdown and `--json` output.
 
 `ai-export inspect` emits raw harness JSONL. It uses `type: session|message|response` and includes `time` and `raw`. `--only-raw` emits only the bare store payloads. `--session` and `--message` may each be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is used when no session is selected. Raw capture currently supports OpenCode; other harnesses report that raw inspection is not supported yet.
 
@@ -262,6 +274,7 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 - `--include-temporary` keeps Kagi threads marked temporary (`temporary_duration` of `24h`, `7d`, or `30d`). They are omitted by default.
 - `--no-title-generation` skips `fm respond` title summaries.
 - `--include-noise` keeps agent-detect fixture-capture sessions.
+- `--[no-]include-updates` keeps intermediate assistant turns and error messages in companions, views, and archives; by default they are dropped.
 - `--dry-run` reports without writing.
 - `--help` prints all options.
 
@@ -356,3 +369,4 @@ The canonical exit statuses for `ai-export`.
 | Redaction uses gitleaks for secrets and approved Desert Ant categories for identity and financial data. | It keeps false positives out. | The approved category list changes. |
 | The ZCode SQLite database is authoritative. | It contains every session, including sessions without rollout files. | ZCode removes the database or changes its schema. |
 | An action is required; `ai-export archive` is the only archive entry point. | Explicit actions keep the CLI unambiguous. | The CLI gains a default action again. |
+| Intermediate assistant turns and errors are not responses. | Companions should read as prompts and answers, not agent chatter. | A harness cannot mark tool turns structurally, or the policy changes. |

@@ -81,8 +81,83 @@ fn providerOf(obj: std.json.ObjectMap) []const u8 {
     return "";
 }
 
-fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const u8, body: std.json.Value, time: []const u8, meta: std.json.ObjectMap) !void {
-    const text = try contentText(a, body, 0);
+/// Structural markers that a stored message is an intermediate turn rather than an answer.
+/// Used by every harness whose transcript is JSON (cline, codex, claude, freehand, ...).
+fn isUpdateValue(value: std.json.Value, depth: u8) bool {
+    if (depth > 24) return false;
+    switch (value) {
+        .array => |arr| {
+            for (arr.items) |item| if (isUpdateValue(item, depth + 1)) return true;
+        },
+        .object => |obj| {
+            const kinds = [_][]const u8{ "tool_use", "tool_call", "tool_result", "tool", "patch", "toolRequest", "toolResponse", "error" };
+            if (model.jstr(obj, "type")) |kind| {
+                for (kinds) |marker| if (std.mem.eql(u8, kind, marker)) return true;
+            }
+            if (obj.get("metadata")) |md| {
+                if (md == .object) {
+                    if (model.jstr(md.object, "displayRole")) |display| {
+                        if (std.mem.eql(u8, display, "error")) return true;
+                    }
+                    if (md.object.get("displayOnly")) |v| {
+                        if (v == .bool and v.bool) return true;
+                    }
+                }
+            }
+            if (obj.get("is_error")) |v| {
+                if (v == .bool and v.bool) return true;
+            }
+            const keys = [_][]const u8{ "content", "parts", "message", "payload", "items", "messages", "data", "request", "response", "body" };
+            for (keys) |key| {
+                if (obj.get(key)) |item| if (isUpdateValue(item, depth + 1)) return true;
+            }
+        },
+        else => {},
+    }
+    return false;
+}
+
+/// Cline wraps user prompts in a user_input tag with a mode attribute and injects
+/// UI notices as mode_notice tags. Neither is part of what the user said.
+fn cleanUserText(a: std.mem.Allocator, text: []const u8) ![]const u8 {
+    var body = std.mem.trim(u8, text, " \t\r\n");
+    const close_input = "</user_input>";
+    if (std.mem.startsWith(u8, body, "<user_input")) {
+        if (std.mem.indexOfScalar(u8, body, '>')) |open_end| {
+            if (std.mem.endsWith(u8, body, close_input)) {
+                body = std.mem.trim(u8, body[open_end + 1 .. body.len - close_input.len], " \t\r\n");
+            }
+        }
+    }
+    const open_notice = "<mode_notice>";
+    const close_notice = "</mode_notice>";
+    if (std.mem.indexOf(u8, body, open_notice) == null) return a.dupe(u8, body);
+    var out: std.ArrayList(u8) = .empty;
+    var rest = body;
+    while (std.mem.indexOf(u8, rest, open_notice)) |start| {
+        const head = std.mem.trimEnd(u8, rest[0..start], " \t\r\n");
+        if (head.len > 0) {
+            if (out.items.len > 0) try out.append(a, '\n');
+            try out.appendSlice(a, head);
+        }
+        const after = rest[start + open_notice.len ..];
+        const close = std.mem.indexOf(u8, after, close_notice) orelse {
+            rest = "";
+            break;
+        };
+        rest = std.mem.trimStart(u8, after[close + close_notice.len ..], " \t\r\n");
+    }
+    if (rest.len > 0) {
+        if (out.items.len > 0) try out.append(a, '\n');
+        try out.appendSlice(a, rest);
+    }
+    return out.toOwnedSlice(a);
+}
+
+fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const u8, body: std.json.Value, time: []const u8, meta: std.json.ObjectMap, update: bool) !void {
+    var text: []const u8 = try contentText(a, body, 0);
+    if (text.len == 0) return;
+    if (std.mem.eql(u8, role, "user")) text = try cleanUserText(a, text);
     if (text.len == 0) return;
     var model_name = modelOf(meta);
     var provider = providerOf(meta);
@@ -101,6 +176,7 @@ fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const 
         .time = time,
         .provider = provider,
         .model = model_name,
+        .update = update,
     });
 }
 
@@ -136,7 +212,7 @@ pub fn collectMessages(a: std.mem.Allocator, value: std.json.Value, out: *std.Ar
                 }
                 if (body) |b| {
                     const time = model.firstTime(obj);
-                    try addMessage(a, out, r, b, time, obj);
+                    try addMessage(a, out, r, b, time, obj, isUpdateValue(.{ .object = obj }, 0));
                     return;
                 }
             }

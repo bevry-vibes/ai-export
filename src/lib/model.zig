@@ -18,6 +18,8 @@ pub const Message = struct {
     time: []const u8 = "",
     provider: []const u8 = "",
     model: []const u8 = "",
+    /// Intermediate progress turn, tool-only turn, or error rather than a proper answer.
+    update: bool = false,
 };
 
 pub const ModelPair = struct {

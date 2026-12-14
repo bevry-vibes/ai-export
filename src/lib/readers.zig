@@ -67,7 +67,9 @@ const opencode_messages =
     \\       ELSE (SELECT group_concat(json_extract(je.value,'$.text'), char(10))
     \\             FROM json_each(json_extract(sm.data,'$.content')) je
     \\             WHERE json_extract(je.value,'$.type') = 'text' AND json_extract(je.value,'$.text') IS NOT NULL)
-    \\  END AS content
+    \\  END AS content,
+    \\  EXISTS(SELECT 1 FROM json_each(json_extract(sm.data,'$.content')) je
+    \\         WHERE json_extract(je.value,'$.type') IN ('tool','patch')) AS is_update
     \\FROM session_message sm
     \\WHERE sm.session_id = {s} AND sm.type IN ('user','assistant')
     \\  AND (sm.type = 'user' OR COALESCE(json_array_length(json_extract(sm.data,'$.content')), 0) > 0)
@@ -80,7 +82,9 @@ const opencode_messages =
     \\     FROM session_part sp
     \\     WHERE sp.message_id = sm.id AND sp.type = 'text'
     \\     ORDER BY sp.ordinal
-    \\   )) AS content
+    \\   )) AS content,
+    \\  EXISTS(SELECT 1 FROM session_part sp2 WHERE sp2.message_id = sm.id
+    \\         AND sp2.type IN ('tool','patch')) AS is_update
     \\FROM session_message sm
     \\WHERE sm.session_id = {s}
     \\  AND ((sm.type = 'assistant' AND COALESCE(json_array_length(json_extract(sm.data,'$.content')), 0) = 0)
@@ -94,7 +98,9 @@ const opencode_messages =
     \\     FROM part p2
     \\     WHERE p2.message_id = m.id AND json_extract(p2.data,'$.type') = 'text'
     \\     ORDER BY p2.time_created, p2.id
-    \\   )) AS content
+    \\   )) AS content,
+    \\  EXISTS(SELECT 1 FROM part p3 WHERE p3.message_id = m.id
+    \\         AND json_extract(p3.data,'$.type') IN ('tool','patch')) AS is_update
     \\FROM part p JOIN message m ON m.id = p.message_id
     \\WHERE p.session_id = {s} AND json_extract(p.data,'$.type') = 'text'
     \\GROUP BY m.id
@@ -117,7 +123,9 @@ const kilo_messages =
     \\     WHERE p2.message_id = m.id AND json_extract(p2.data,'$.type') = 'text'
     \\       AND json_extract(p2.data,'$.text') IS NOT NULL
     \\     ORDER BY p2.time_created, p2.id
-    \\   )) AS content
+    \\   )) AS content,
+    \\  EXISTS(SELECT 1 FROM part p3 WHERE p3.message_id = m.id
+    \\         AND json_extract(p3.data,'$.type') IN ('tool','patch')) AS is_update
     \\FROM part p JOIN message m ON m.id = p.message_id
     \\WHERE p.session_id = {s} AND json_extract(p.data,'$.type') = 'text'
     \\  AND json_extract(p.data,'$.text') IS NOT NULL
@@ -156,7 +164,9 @@ const zcode_messages =
     \\     WHERE p.message_id = m.id AND json_extract(p.data,'$.type') = 'text'
     \\       AND json_extract(p.data,'$.text') IS NOT NULL
     \\     ORDER BY p.time_created, p.sequence
-    \\   )) AS content
+    \\   )) AS content,
+    \\  EXISTS(SELECT 1 FROM part p3 WHERE p3.message_id = m.id
+    \\         AND json_extract(p3.data,'$.type') IN ('tool','patch')) AS is_update
     \\FROM message m
     \\WHERE m.session_id = {s}
     \\  AND json_extract(m.data,'$.role') IN ('user','assistant')
@@ -179,11 +189,11 @@ const anythingllm_sessions =
 
 const anythingllm_messages =
     // ai-sync stored prompt/response pairs in one chat row with separate created/lastUpdated timestamps. Order by row + role, not by timestamp, or all prompts sort before all answers.
-    \\SELECT c.id AS ord, 0 AS role_order, c.createdAt AS time, 'user' AS role, c.prompt AS content
+    \\SELECT c.id AS ord, 0 AS role_order, c.createdAt AS time, 'user' AS role, c.prompt AS content, 0 AS is_update
     \\FROM workspace_chats c WHERE c.thread_id = {s} AND c.prompt IS NOT NULL
     \\UNION ALL
     \\SELECT c.id AS ord, 1 AS role_order, c.lastUpdatedAt AS time, 'assistant' AS role,
-    \\  COALESCE(json_extract(c.response,'$.text'), c.response) AS content
+    \\  COALESCE(json_extract(c.response,'$.text'), c.response) AS content, 0 AS is_update
     \\FROM workspace_chats c WHERE c.thread_id = {s} AND c.response IS NOT NULL
     \\ORDER BY ord, role_order
     \\
@@ -200,7 +210,9 @@ const goose_messages =
     \\  m.created_timestamp AS time, m.role AS role,
     \\  (SELECT group_concat(json_extract(je.value,'$.text'), char(10))
     \\   FROM json_each(m.content_json) je
-    \\   WHERE json_extract(je.value,'$.type') = 'text') AS content
+    \\   WHERE json_extract(je.value,'$.type') = 'text') AS content,
+    \\  EXISTS(SELECT 1 FROM json_each(m.content_json) je2
+    \\         WHERE json_extract(je2.value,'$.type') IN ('toolRequest','toolResponse')) AS is_update
     \\FROM messages m WHERE m.session_id = {s}
     \\
 ;
@@ -217,7 +229,9 @@ const crush_messages =
     \\  COALESCE(m.model,'') AS model,
     \\  (SELECT group_concat(json_extract(je.value,'$.data.text'), char(10))
     \\   FROM json_each(m.parts) je
-    \\   WHERE json_extract(je.value,'$.type') = 'text') AS content
+    \\   WHERE json_extract(je.value,'$.type') = 'text') AS content,
+    \\  EXISTS(SELECT 1 FROM json_each(m.parts) je2
+    \\         WHERE json_extract(je2.value,'$.type') IN ('tool_call','tool_result')) AS is_update
     \\FROM messages m WHERE m.session_id = {s}
     \\
 ;
@@ -229,10 +243,10 @@ const copilot_sessions =
 ;
 
 const copilot_messages =
-    \\SELECT t.timestamp AS time, 'user' AS role, t.user_message AS content
+    \\SELECT t.timestamp AS time, 'user' AS role, t.user_message AS content, 0 AS is_update
     \\FROM turns t WHERE t.session_id = {s} AND t.user_message IS NOT NULL
     \\UNION ALL
-    \\SELECT t.timestamp AS time, 'assistant' AS role, t.assistant_response AS content
+    \\SELECT t.timestamp AS time, 'assistant' AS role, t.assistant_response AS content, 0 AS is_update
     \\FROM turns t WHERE t.session_id = {s} AND t.assistant_response IS NOT NULL
     \\ORDER BY time
     \\
@@ -258,7 +272,7 @@ const hermes_messages =
     \\  m.role AS role,
     \\  COALESCE(m.content,'') AS content,
     \\  COALESCE((SELECT billing_provider FROM sessions s WHERE s.id = m.session_id),'') AS provider,
-    \\  COALESCE((SELECT model FROM sessions s WHERE s.id = m.session_id),'') AS model
+    \\  COALESCE((SELECT model FROM sessions s WHERE s.id = m.session_id),'') AS model, 0 AS is_update
     \\FROM messages m
     \\WHERE m.session_id = {s}
     \\  AND m._compressed_summary = 0
@@ -810,6 +824,7 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                                 .time = time,
                                 .provider = model.nestedString(mo, "provider") orelse "",
                                 .model = model.nestedString(mo, "model") orelse "",
+                                .update = (model.jint(mo, "is_update") orelse 0) != 0,
                             });
                         }
                     }

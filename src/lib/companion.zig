@@ -25,7 +25,7 @@ pub const Outcome = struct {
     stderr: []const u8 = "",
 };
 
-const EntryKind = enum { prompt, response, summary };
+const EntryKind = enum { prompt, response, update, summary };
 
 const Entry = struct {
     kind: EntryKind,
@@ -106,6 +106,7 @@ fn fenceMarker(line: []const u8) ?Fence {
 fn headingKind(line: []const u8) ?EntryKind {
     if (std.mem.eql(u8, line, "# prompt") or std.mem.startsWith(u8, line, "# prompt: ")) return .prompt;
     if (std.mem.eql(u8, line, "# response") or std.mem.startsWith(u8, line, "# response: ")) return .response;
+    if (std.mem.eql(u8, line, "# update") or std.mem.startsWith(u8, line, "# update: ")) return .update;
     if (std.mem.eql(u8, line, "# summary") or std.mem.startsWith(u8, line, "# summary: ")) return .summary;
     return null;
 }
@@ -114,6 +115,7 @@ fn kindLabel(kind: EntryKind) []const u8 {
     return switch (kind) {
         .prompt => "prompt",
         .response => "response",
+        .update => "update",
         .summary => "summary",
     };
 }
@@ -618,6 +620,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var dry_run = false;
     var no_titles = false;
     var inherit = true;
+    var include_updates = false;
     var list_prunes = false;
 
     for (args) |arg| {
@@ -654,6 +657,10 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             inherit = false;
+        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+            include_updates = true;
+        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+            include_updates = false;
         } else if (std.mem.eql(u8, arg, "--prunes")) {
             list_prunes = true;
         } else if (std.mem.startsWith(u8, arg, "-")) {
@@ -957,6 +964,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const title_filter: ?render.TitleFilter = if (titles_available) title_gen.titleFilter() else null;
             var options = render.Options{
                 .include_summaries = true,
+                .include_updates = include_updates,
                 .include_time = true,
                 .strict = true,
                 .agent = resolver.agentResolver(),

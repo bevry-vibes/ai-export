@@ -25,6 +25,9 @@ pub const usage =
     \\    If omitted or enabled, inherit the current session.
     \\    If disabled, do not inherit the current session; useful for surgical and prune-only updates.
     \\    ! Applies to companion, view, and inspect.
+    \\--[no-]include-updates
+    \\    Include intermediate progress turns and error messages as entries; by default they are dropped.
+    \\    ! Applies to companion, view, and archive.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]

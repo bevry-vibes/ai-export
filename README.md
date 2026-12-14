@@ -71,7 +71,7 @@ ai-export companion .plans/<plan>.session.md   # legacy, updated in place
 
 By default it adds the current session, fills missing timestamps and titles from the body, adds missing messages from sessions available on this machine, applies the local prune cache, and sorts automatically once every entry has a timestamp. Existing entry bodies, titles, and timestamps are never replaced. New companions use `.companion.md`; legacy `.session.md` files are supported without renaming.
 
-`--session` adds whole sessions and `--message` adds specific messages. Both may be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is added; disabling it keeps surgical and prune-only updates from appending new entries.
+`--session` adds whole sessions and `--message` adds specific messages. Both may be repeated, and selections are additive. `--[no-]inherit` controls whether the detected current session is added; disabling it keeps surgical and prune-only updates from appending new entries. Intermediate assistant turns (messages carrying tool calls) and error messages are not proper responses and are dropped by default; pass `--include-updates` to keep them, and regenerate a companion from scratch to remove updates already written to it.
 
 ```sh
 ai-export companion .plans/<plan>.companion.md --json
@@ -101,7 +101,7 @@ ai-export view --only=responses
 ai-export view --title --redact
 ```
 
-`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--only-prompts` is an alias for `--only=prompts`. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
+`--json` emits one object per prompt or response with `harness`, `session`, `message`, `type`, `time`, and `body`. `--title` adds a `title` key; `--redact` adds `redactions` and redacts the body. `--include-updates` keeps intermediate turns and errors, which are filtered out by default. `--only-prompts` is an alias for `--only=prompts`. `--session` and `--message` may each be repeated, and selections are additive. Unless `--no-inherit` is passed, the detected current session is used when no session is selected.
 
 ### inspect raw harness data
 
