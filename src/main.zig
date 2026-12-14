@@ -493,6 +493,10 @@ fn mainInner(init: std.process.Init) !u8 {
             titles = true;
         } else if (std.mem.eql(u8, arg, "--no-titles")) {
             titles = false;
+        } else if (std.mem.eql(u8, arg, "--dry") or std.mem.eql(u8, arg, "--dry-run")) {
+            dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--no-dry")) {
+            dry_run = false;
         } else {
             try action_args.append(a, arg);
         }
@@ -512,7 +516,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles);
+        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles, dry_run);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -521,7 +525,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try inspect_mod.run(a, io, home, env, positional.items[1..]);
+        const outcome = try inspect_mod.run(a, io, home, env, argv[1..]);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -534,7 +538,7 @@ fn mainInner(init: std.process.Init) !u8 {
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
-    } else if (std.mem.eql(u8, positional.items[0], "noise")) {
+    } else if (std.mem.eql(u8, argv[0], "noise")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");
             return 1;
@@ -590,8 +594,6 @@ fn mainInner(init: std.process.Init) !u8 {
             include_updates = true;
         } else if (std.mem.eql(u8, arg, "--no-updates")) {
             include_updates = false;
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
-            dry_run = true;
         } else if (std.mem.startsWith(u8, arg, "--output=")) {
             output = arg["--output=".len..];
         } else if (std.mem.startsWith(u8, arg, "--harness=")) {

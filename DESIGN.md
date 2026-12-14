@@ -217,7 +217,7 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 ### JSON representation
 
-`ai-export companion <path> --json` writes or updates the companion, then emits one JSONL object per message in the representation. `--json=changes` emits only `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+`ai-export companion <path> --json` writes or updates the companion, then emits one JSONL object per message in the representation. `--json=changes` emits only `added` and `pruned`. `--json --dry` emits the same representation without writing.
 
 ```json
 {"harness":"opencode","session":"ses_...","message":"msg_...","body":"...","time":"2026-12-04T06:48:12.123Z","title":"...","redactions":null,"state":"kept"}
@@ -275,7 +275,7 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 - `--[no-]titles` controls all title generation — entry headings and session titles — by Desert Ant Title; it is enabled by default when Desert Ant Title is available on the platform.
 - `--noise` keeps agent-detect fixture-capture sessions.
 - `--[no-]include-updates` keeps intermediate assistant turns and error messages in companions, views, and archives; by default they are dropped.
-- `--dry-run` reports without writing.
+- `--[no-]dry` (alias `--dry-run`) reports without writing; opt-in.
 - `--help` prints all options.
 
 ## maintainer helpers
@@ -343,7 +343,7 @@ Build with Zig 0.17.0:
 
 ```sh
 ./scripts/zig build
-./zig-out/bin/ai-export --dry-run
+./zig-out/bin/ai-export --dry
 ./scripts/zig build test
 ./scripts/zig build dist
 ```

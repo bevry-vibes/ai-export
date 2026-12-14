@@ -609,7 +609,7 @@ fn resolvePruneTarget(a: std.mem.Allocator, io: std.Io, env: *const std.process.
     return found orelse error.MessageNotFound;
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool, dry_run: bool) !Outcome {
     var path: []const u8 = "";
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList(MessageArg) = .empty;
@@ -617,7 +617,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var unprune_args: std.ArrayList([]const u8) = .empty;
     var reason: []const u8 = "";
     var json_mode: JsonMode = .none;
-    var dry_run = false;
     var inherit = true;
     var include_updates = false;
     var list_prunes = false;
@@ -648,8 +647,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             } else {
                 return usageFail(a, "invalid --json value: {s}", .{value});
             }
-        } else if (std.mem.eql(u8, arg, "--dry-run")) {
-            dry_run = true;
         } else if (std.mem.eql(u8, arg, "--inherit")) {
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {

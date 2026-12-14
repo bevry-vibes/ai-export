@@ -76,14 +76,14 @@ By default it adds the current session, fills missing timestamps and titles from
 ```sh
 ai-export companion .plans/<plan>.companion.md --json
 ai-export companion .plans/<plan>.companion.md --json=changes
-ai-export companion .plans/<plan>.companion.md --json --dry-run
+ai-export companion .plans/<plan>.companion.md --json --dry
 ai-export companion .plans/<plan>.companion.md --no-inherit --message=<message-id>
 ai-export companion .plans/<plan>.companion.md --no-inherit --prune=<message-id>
 ai-export companion .plans/<plan>.companion.md --unprune=<message-id>
 ai-export companion .plans/<plan>.companion.md --prunes
 ```
 
-`--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry-run` emits the same representation without writing.
+`--json` writes the companion and emits its JSONL representation with a `state` of `kept`, `added`, or `pruned`. `--json=changes` limits output to `added` and `pruned`. `--json --dry` emits the same representation without writing.
 
 Prune ids are sensitive. They live only in the local per-companion cache under the platform data directory, never in the repository. See [DESIGN.md](./DESIGN.md#plan-companions).
 
@@ -126,7 +126,7 @@ ai-export archive --harness=opencode
 ai-export archive --output=<dir>
 ```
 
-Each session becomes one Markdown file and one JSON file under `~/AI`, with attachments copied beside it. Use `--dry-run` to report without writing.
+Each session becomes one Markdown file and one JSON file under `~/AI`, with attachments copied beside it. Use `--dry` (alias `--dry-run`) to report without writing.
 
 ### remove noise sessions
 

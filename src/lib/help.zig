@@ -26,11 +26,17 @@ pub const usage =
     \\    If disabled, do not inherit the current session; useful for surgical and prune-only updates.
     \\    ! Applies to companion, view, and inspect.
     \\--[no-]updates
-    \\    Include intermediate progress turns and error messages as entries; opt-in and dropped by default.
+    \\    If omitted or disabled, drop intermediate progress turns and error messages.
+    \\    If enabled, include them as `# update` entries.
     \\    ! Applies to companion, view, and archive.
     \\--[no-]titles
-    \\    Generate entry and session titles; enabled by default when Desert Ant Title is available.
+    \\    If omitted or enabled, generate entry and session titles when Desert Ant Title is available.
+    \\    If disabled, leave headings untitled and keep source session titles.
     \\    ! Applies to companion, view, and archive.
+    \\--[no-]dry | --dry-run
+    \\    If omitted or disabled, write generated files.
+    \\    If enabled, report without writing.
+    \\    ! Applies to companion and archive.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
@@ -51,10 +57,8 @@ pub const usage =
     \\    --json[=all|changes]
     \\        Write the companion, then emit its JSONL representation.
     \\        `changes` emits only `added` and `pruned` states.
-    \\    --json --dry-run
+    \\    --json --dry
     \\        Emit the JSONL representation without writing.
-    \\    --dry-run
-    \\        Print the projected Markdown companion without writing.
     \\
     \\& view [...arguments]
     \\    Print session transcripts, or selected messages, to STDOUT.
@@ -80,7 +84,8 @@ pub const usage =
     \\    --only=<prompt[s]|response[s]|update[s]>
     \\        Keep prompts, responses or updates only.
     \\    --[no-]raw
-    \\        Emit only the bare store payloads, without wrappers. Opt-in.
+    \\        If omitted or disabled, wrap raw records with metadata.
+    \\        If enabled, emit only the bare store payloads.
     \\
     \\& archive [...output] [...harness] [...arguments]
     \\    Archive every discovered harness session to Markdown and JSON files.
@@ -91,18 +96,19 @@ pub const usage =
     \\    --kagi-share=...<share-id>
     \\        Fetch one public Kagi share.
     \\    --[no-]temporary
-    \\        Keep Kagi threads marked temporary. Opt-in; omitted by default.
+    \\        If omitted or disabled, skip Kagi threads marked temporary.
+    \\        If enabled, keep them.
     \\    --[no-]noise
-    \\        Keep agent-detect fixture-capture sessions. Opt-in; filtered by default.
+    \\        If omitted or disabled, filter agent-detect fixture-capture sessions.
+    \\        If enabled, keep them.
     \\    --[no-]archives
-    \\        Import every archive under `<output>/archives` alongside live stores; enabled by default.
-    \\    --overwrite[=changed|yes|no|purge] |  --[no-]overwrite
+    \\        If omitted or enabled, import every archive under `<output>/archives` alongside live stores.
+    \\        If disabled, read only live harness stores.
+    \\    --overwrite[=changed|yes|no|purge] | --[no-]overwrite
     \\        If omitted or `changed`, rewrite only when session data changed.
     \\        If disabled or `no`, never touch existing files.
     \\        If enabled or `yes`, regenerate every selected session.
     \\        If `purge`, delete every generated directory and report before writing, not only this run's.
-    \\    --dry-run
-    \\        Discover and report. Write nothing.
     \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
