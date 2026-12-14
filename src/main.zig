@@ -841,14 +841,21 @@ fn mainInner(init: std.process.Init) !u8 {
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;
-    for (sessions.items) |session| {
-        if (writer) |*w| {
-            try w.writeSession(session);
-            progress.exported = w.written;
-            progress.attachments = w.attachment_count;
+    progress.harness_queue = harness_list.items;
+    for (harness_list.items, 0..) |harness, harness_index| {
+        progress.harness = harness;
+        progress.harness_queue = harness_list.items[harness_index + 1 ..];
+        try progress.write();
+        for (sessions.items) |session| {
+            if (!std.mem.eql(u8, session.harness, harness)) continue;
+            if (writer) |*w| {
+                try w.writeSession(session);
+                progress.exported = w.written;
+                progress.attachments = w.attachment_count;
+            }
+            progress.processed += 1;
+            try progress.maybe();
         }
-        progress.processed += 1;
-        try progress.maybe();
     }
     if (writer != null) try dedupe.writeReports(a, io, output, report);
     progress.phase = "done";

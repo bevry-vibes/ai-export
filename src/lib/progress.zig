@@ -15,6 +15,8 @@ pub const Tracker = struct {
     running: std.atomic.Value(bool) = std.atomic.Value(bool).init(true),
     output: []const u8,
     phase: []const u8 = "starting",
+    harness: []const u8 = "",
+    harness_queue: []const []const u8 = &.{},
     started_ns: i128,
     last_ns: i128,
     cadence_ns: i128 = @as(i128, 10) * std.time.ns_per_s,
@@ -50,6 +52,10 @@ pub const Tracker = struct {
         }
         var root = std.json.ObjectMap.empty;
         try put(a, &root, "phase", self.phase);
+        try put(a, &root, "harness", self.harness);
+        var harness_array = std.json.Array.init(a);
+        for (self.harness_queue) |harness| try harness_array.append(.{ .string = harness });
+        try root.put(a, "harness_queue", .{ .array = harness_array });
         try put(a, &root, "updated_at", try std.fmt.allocPrint(a, "{d}", .{ns}));
         try root.put(a, "cadence_seconds", .{ .integer = 10 });
         try root.put(a, "total", .{ .integer = @intCast(self.total) });
