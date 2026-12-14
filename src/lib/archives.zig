@@ -309,7 +309,7 @@ pub fn collectFromArchives(a: std.mem.Allocator, io: std.Io, archives_root: []co
                 .directory => try pending.append(a, path),
                 .file => {
                     if (!std.mem.endsWith(u8, entry.name, ".json")) continue;
-                    if (std.mem.eql(u8, entry.name, ".title-cache.tsv") or std.mem.startsWith(u8, entry.name, "duplicates") or std.mem.startsWith(u8, entry.name, "conflicts")) continue;
+                    if (std.mem.startsWith(u8, entry.name, "duplicates") or std.mem.startsWith(u8, entry.name, "conflicts")) continue;
                     const bytes = readFile(a, io, path) catch {
                         stats.failed += 1;
                         continue;

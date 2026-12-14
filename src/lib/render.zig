@@ -326,6 +326,7 @@ pub const Writer = struct {
     io: std.Io,
     output: []const u8,
     agent: ?AgentResolver = null,
+    title: ?TitleFilter = null,
     include_updates: bool = false,
     written: usize = 0,
     skipped: usize = 0,
@@ -425,7 +426,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent, .include_updates = self.include_updates, .attachments = links });
+        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {

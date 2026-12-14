@@ -24,7 +24,6 @@ const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
 const title_mod = @import("lib/title.zig");
 const platform = @import("lib/platform.zig");
-const tool = @import("lib/tool.zig");
 const trash = @import("lib/trash.zig");
 
 pub const usage = help.usage;
@@ -56,25 +55,6 @@ fn writeErr(io: std.Io, text: []const u8) void {
 const progress_mod = @import("lib/progress.zig");
 const Progress = progress_mod.Tracker;
 
-fn capture(a: std.mem.Allocator, io: std.Io, argv: []const []const u8) ![]u8 {
-    var child = std.process.spawn(io, .{ .argv = argv, .stdout = .pipe, .stderr = .ignore }) catch return error.TitleGeneratorUnavailable;
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(a);
-    var buf: [4096]u8 = undefined;
-    var reader = child.stdout.?.reader(io, &buf);
-    while (true) {
-        var chunk: [4096]u8 = undefined;
-        const n = reader.interface.readSliceShort(&chunk) catch break;
-        if (n == 0) break;
-        try out.appendSlice(a, chunk[0..n]);
-    }
-    const term = child.wait(io) catch return error.TitleGeneratorUnavailable;
-    switch (term) {
-        .exited => |code| if (code != 0) return error.TitleGeneratorUnavailable,
-        else => return error.TitleGeneratorUnavailable,
-    }
-    return out.toOwnedSlice(a);
-}
 
 fn isGenericTitle(a: std.mem.Allocator, title: []const u8) bool {
     const lowered = std.ascii.allocLowerString(a, std.mem.trim(u8, title, " \t-")) catch return false;
@@ -94,51 +74,6 @@ fn poorTitle(title: []const u8) bool {
     return !has_alnum;
 }
 
-fn generateTitle(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, cache: *std.StringHashMap([]const u8), budget: *usize, session: model.Session) !?[]const u8 {
-    const generic = isGenericTitle(a, session.title);
-    if (!generic and !poorTitle(session.title)) return null;
-    if (cache.get(session.id)) |cached| return cached;
-    const initial = if (session.messages.len > 0) session.messages[0].content else "";
-    if (initial.len == 0) return null;
-    // Generic harness-generated titles can be replaced from the opening line without spending an fm call.
-    if (generic) {
-        const line_end = std.mem.indexOfScalar(u8, initial, '\n') orelse initial.len;
-        const line = std.mem.trim(u8, initial[0..line_end], " \t#*-_\">");
-        if (line.len > 0) {
-            const title = try model.humanTitle(a, line[0..@min(line.len, 70)]);
-            try cache.put(try a.dupe(u8, session.id), title);
-            return title;
-        }
-    }
-    if (budget.* == 0) {
-        const line_end = std.mem.indexOfScalar(u8, initial, '\n') orelse initial.len;
-        const title = try model.humanTitle(a, initial[0..@min(line_end, 70)]);
-        try cache.put(try a.dupe(u8, session.id), title);
-        return title;
-    }
-    budget.* -= 1;
-    const snippet = initial[0..@min(initial.len, 600)];
-    const prompt = try std.fmt.allocPrint(a, "Summarise the following into a single-line title, compatible with APFS filesystem:\n\n{s}", .{snippet});
-    const fm = (try tool.find(a, io, env, null, "fm")) orelse return null;
-    const raw = capture(a, io, &.{ fm, "respond", "--no-stream", "--greedy", prompt }) catch return null;
-    const trimmed = std.mem.trim(u8, raw, " \t\r\n\"'`");
-    if (trimmed.len == 0) return null;
-    const title = try model.humanTitle(a, trimmed);
-    if (title.len == 0) return null;
-    try cache.put(try a.dupe(u8, session.id), title);
-    return title;
-}
-
-fn oneLine(a: std.mem.Allocator, text: []const u8, limit: usize) ![]const u8 {
-    var out: std.ArrayList(u8) = .empty;
-    errdefer out.deinit(a);
-    for (text) |c| {
-        if (out.items.len >= limit) break;
-        try out.append(a, if (c == '\n' or c == '\r' or c == '\t') ' ' else c);
-    }
-    if (text.len > limit) try out.appendSlice(a, "...");
-    return out.toOwnedSlice(a);
-}
 
 fn collectNoise(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, only: []const u8) !std.ArrayList(prune.Candidate) {
     return prune.collect(a, io, env, only, true) catch |err| {
@@ -523,7 +458,6 @@ fn mainInner(init: std.process.Init) !u8 {
     var dry_run = false;
     var want_kagi = false;
     var import_archives = false;
-    var title_budget: usize = 100;
     var include_noise = false;
     var include_temporary = false;
     var include_updates = false;
@@ -625,8 +559,6 @@ fn mainInner(init: std.process.Init) !u8 {
             try share_ids.append(a, arg["--kagi-share=".len..]);
         } else if (std.mem.eql(u8, arg, "--import-archives")) {
             import_archives = true;
-        } else if (std.mem.startsWith(u8, arg, "--title-budget=")) {
-            title_budget = std.fmt.parseInt(usize, arg["--title-budget=".len..], 10) catch 100;
         } else if (std.mem.eql(u8, arg, "--purge")) {
             purge = true;
         } else if (std.mem.eql(u8, arg, "--overwrite")) {
@@ -781,39 +713,21 @@ fn mainInner(init: std.process.Init) !u8 {
 
     const archives_root = try std.fs.path.join(a, &.{ output, "archives" });
     if (!dry_run) try std.Io.Dir.cwd().createDirPath(io, archives_root);
-    var title_cache = std.StringHashMap([]const u8).init(a);
-    const cache_path = try std.fs.path.join(a, &.{ archives_root, ".title-cache.tsv" });
-    if (std.Io.Dir.cwd().readFileAlloc(io, cache_path, a, @fromBackingInt(@intCast(@as(u64, 4 << 20))))) |bytes| {
-        var lines = std.mem.splitScalar(u8, bytes, '\n');
-        while (lines.next()) |line| {
-            if (line.len == 0) continue;
-            var fields = std.mem.splitScalar(u8, line, '\t');
-            const id = fields.next() orelse continue;
-            const title = fields.next() orelse continue;
-            try title_cache.put(try a.dupe(u8, id), try a.dupe(u8, title));
-        }
-    } else |_| {}
     var titled: usize = 0;
-    var budget = title_budget;
     if (titles) {
         progress.phase = "titles";
         for (sessions.items) |*session| {
-            if (try generateTitle(a, io, env, &title_cache, &budget, session.*)) |title| {
-                session.title = title;
+            const generic = isGenericTitle(a, session.title);
+            if (!generic and !poorTitle(session.title)) continue;
+            const initial = if (session.messages.len > 0) session.messages[0].content else "";
+            if (initial.len == 0) continue;
+            if (title_gen.apply(initial) catch null) |value| {
+                session.title = try model.humanTitle(a, value);
                 titled += 1;
             }
             progress.titled = titled;
             try progress.maybe();
         }
-    }
-    if (!dry_run) {
-        var cache_out: std.ArrayList(u8) = .empty;
-        var cit = title_cache.iterator();
-        while (cit.next()) |entry| {
-            const line = try std.fmt.allocPrint(a, "{s}\t{s}\n", .{ entry.key_ptr.*, entry.value_ptr.* });
-            try cache_out.appendSlice(a, line);
-        }
-        try std.Io.Dir.cwd().writeFile(io, .{ .sub_path = cache_path, .data = cache_out.items });
     }
 
     // Known cross-harness copies: only byte-identical (normalised) duplicates are quarantined.
@@ -860,6 +774,7 @@ fn mainInner(init: std.process.Init) !u8 {
         if (!gop.found_existing) try harness_list.append(a, session.harness);
     }
     var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, overwrite, only, harness_list.items, identities.agentResolver(), include_updates);
+    if (writer) |*w| w.title = if (titles) title_gen.titleFilter() else null;
     progress.phase = "writing";
     progress.total = sessions.items.len;
     progress.processed = 0;
