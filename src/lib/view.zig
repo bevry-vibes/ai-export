@@ -101,21 +101,23 @@ pub fn parseMessageRef(raw: []const u8) !MessageRef {
     return .{ .harness = first.left, .session = second.left, .message = second.right };
 }
 
-pub const Only = enum { all, prompts, responses };
+pub const Only = enum { all, prompts, responses, updates };
 
 pub const Choice = struct { session: usize, message: usize };
 
 pub fn parseOnly(raw: []const u8) ?Only {
     if (std.ascii.eqlIgnoreCase(raw, "prompt") or std.ascii.eqlIgnoreCase(raw, "prompts")) return .prompts;
     if (std.ascii.eqlIgnoreCase(raw, "response") or std.ascii.eqlIgnoreCase(raw, "responses")) return .responses;
+    if (std.ascii.eqlIgnoreCase(raw, "update") or std.ascii.eqlIgnoreCase(raw, "updates")) return .updates;
     return null;
 }
 
-pub fn roleAllowed(only: Only, role: []const u8) bool {
+pub fn messageAllowed(only: Only, message: model.Message) bool {
     return switch (only) {
         .all => true,
-        .prompts => std.mem.eql(u8, role, "user"),
-        .responses => std.mem.eql(u8, role, "assistant"),
+        .prompts => std.mem.eql(u8, message.role, "user") and !message.update,
+        .responses => std.mem.eql(u8, message.role, "assistant") and !message.update,
+        .updates => message.update,
     };
 }
 
@@ -246,12 +248,8 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--only=")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
+            if (only_seen) return usageFail(a, "only one --only may be used", .{});
             only = parseOnly(arg["--only=".len..]) orelse return usageFail(a, "invalid --only value: {s}", .{arg["--only=".len..]});
-            only_seen = true;
-        } else if (std.mem.eql(u8, arg, "--only-prompts")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
-            only = .prompts;
             only_seen = true;
         } else if (std.mem.eql(u8, arg, "--json")) {
             as_json = true;
@@ -261,14 +259,16 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             inherit = false;
-        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--updates")) {
             include_updates = true;
-        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--no-updates")) {
             include_updates = false;
         } else {
             return usageFail(a, "unrecognised argument: {s}", .{arg});
         }
     }
+
+    if (only == .updates) include_updates = true;
 
     var resolver = identity.Resolver.init(a, io, home, env);
     var loaded = Loaded{};
@@ -381,7 +381,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const message = session.messages[choice.message];
             if (message.kind == .summary) return fail(a, "summary entries are not supported by view\n", .{});
             if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) return fail(a, "unsupported message role: {s}\n", .{message.role});
-            if (!roleAllowed(only, message.role)) return fail(a, "selected message does not match --only\n", .{});
+            if (!messageAllowed(only, message)) return fail(a, "selected message does not match --only\n", .{});
             if (message.update and !include_updates) continue;
 
             const raw_body = message.content;
@@ -437,7 +437,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const session = loaded.sessions.items[choice.session];
             const message = session.messages[choice.message];
             if (message.kind == .summary) continue;
-            if (!roleAllowed(only, message.role)) return fail(a, "selected message does not match --only\n", .{});
+            if (!messageAllowed(only, message)) return fail(a, "selected message does not match --only\n", .{});
             const rendered = try render.entryText(a, session, message, choice.message, options) orelse continue;
             if (!first) try out.appendSlice(a, "\n---\n\n");
             first = false;
@@ -453,7 +453,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             for (session.messages) |message| {
                 if (message.kind == .summary) continue;
                 if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-                if (!roleAllowed(only, message.role)) continue;
+                if (!messageAllowed(only, message)) continue;
                 try messages.append(a, message);
                 if ((try model.isoTime(a, message.time)) == null) missing += 1;
             }
@@ -477,7 +477,7 @@ pub fn messageChoicesForSession(a: std.mem.Allocator, loaded: *Loaded, session_i
     for (session.messages, 0..) |message, index| {
         if (message.kind == .summary) continue;
         if (!std.mem.eql(u8, message.role, "user") and !std.mem.eql(u8, message.role, "assistant")) continue;
-        if (!roleAllowed(only, message.role)) continue;
+        if (!messageAllowed(only, message)) continue;
         try choices.append(a, .{ .session = session_index, .message = index });
     }
     return choices.toOwnedSlice(a);
@@ -501,14 +501,22 @@ test "message selectors support message, session/message, and harness/session/me
     try std.testing.expectError(error.InvalidSelector, parseMessageRef("a/b/c/d"));
 }
 
-test "only aliases and role filtering" {
+test "only values and message filtering" {
     try std.testing.expectEqual(Only.prompts, parseOnly("prompt").?);
     try std.testing.expectEqual(Only.prompts, parseOnly("prompts").?);
     try std.testing.expectEqual(Only.responses, parseOnly("response").?);
     try std.testing.expectEqual(Only.responses, parseOnly("responses").?);
+    try std.testing.expectEqual(Only.updates, parseOnly("update").?);
+    try std.testing.expectEqual(Only.updates, parseOnly("updates").?);
     try std.testing.expect(parseOnly("tool") == null);
-    try std.testing.expect(roleAllowed(.prompts, "user"));
-    try std.testing.expect(!roleAllowed(.prompts, "assistant"));
-    try std.testing.expect(roleAllowed(.responses, "assistant"));
-    try std.testing.expect(!roleAllowed(.responses, "user"));
+    const prompt = model.Message{ .role = "user" };
+    const response = model.Message{ .role = "assistant" };
+    const update = model.Message{ .role = "assistant", .update = true };
+    try std.testing.expect(messageAllowed(.prompts, prompt));
+    try std.testing.expect(!messageAllowed(.prompts, response));
+    try std.testing.expect(messageAllowed(.responses, response));
+    try std.testing.expect(!messageAllowed(.responses, prompt));
+    try std.testing.expect(messageAllowed(.updates, update));
+    try std.testing.expect(!messageAllowed(.updates, response));
+    try std.testing.expect(!messageAllowed(.prompts, update));
 }

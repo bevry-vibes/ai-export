@@ -574,17 +574,21 @@ fn mainInner(init: std.process.Init) !u8 {
                 writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "invalid --overwrite value: {s}", .{value})));
                 return 2;
             }
-        } else if (std.mem.eql(u8, arg, "--include-temporary")) {
+        } else if (std.mem.eql(u8, arg, "--temporary")) {
             include_temporary = true;
-        } else if (std.mem.eql(u8, arg, "--include-noise")) {
+        } else if (std.mem.eql(u8, arg, "--no-temporary")) {
+            include_temporary = false;
+        } else if (std.mem.eql(u8, arg, "--noise")) {
             include_noise = true;
+        } else if (std.mem.eql(u8, arg, "--no-noise")) {
+            include_noise = false;
         } else if (std.mem.eql(u8, arg, "--archives")) {
             import_archives = true;
         } else if (std.mem.eql(u8, arg, "--no-archives")) {
             import_archives = false;
-        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--updates")) {
             include_updates = true;
-        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--no-updates")) {
             include_updates = false;
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;

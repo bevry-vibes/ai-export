@@ -654,9 +654,9 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
             inherit = false;
-        } else if (std.mem.eql(u8, arg, "--include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--updates")) {
             include_updates = true;
-        } else if (std.mem.eql(u8, arg, "--no-include-updates")) {
+        } else if (std.mem.eql(u8, arg, "--no-updates")) {
             include_updates = false;
         } else if (std.mem.eql(u8, arg, "--prunes")) {
             list_prunes = true;

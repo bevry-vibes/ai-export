@@ -207,15 +207,13 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--only=")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
+            if (only_seen) return usageFail(a, "only one --only may be used", .{});
             only = view.parseOnly(arg["--only=".len..]) orelse return usageFail(a, "invalid --only value: {s}", .{arg["--only=".len..]});
             only_seen = true;
-        } else if (std.mem.eql(u8, arg, "--only-prompts")) {
-            if (only_seen) return usageFail(a, "only one of --only and --only-prompts may be used", .{});
-            only = .prompts;
-            only_seen = true;
-        } else if (std.mem.eql(u8, arg, "--only-raw")) {
+        } else if (std.mem.eql(u8, arg, "--raw")) {
             only_raw = true;
+        } else if (std.mem.eql(u8, arg, "--no-raw")) {
+            only_raw = false;
         } else if (std.mem.eql(u8, arg, "--inherit")) {
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
@@ -311,7 +309,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             };
             for (session.messages) |message| {
                 if (message.kind == .summary) continue;
-                if (!view.roleAllowed(only, message.role)) continue;
+                if (!view.messageAllowed(only, message)) continue;
                 writeMessage(a, io, env, &out, db, session, message, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
                     error.MessageNotFound => return fail(a, "message not found in the raw store: {s}\n", .{message.id}),
@@ -325,7 +323,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const session = loaded.sessions.items[choice.session];
             const message = session.messages[choice.message];
             if (message.kind == .summary) continue;
-            if (!view.roleAllowed(only, message.role)) continue;
+            if (!view.messageAllowed(only, message)) continue;
             if (session_args.items.len > 0) {
                 writeSession(a, io, env, &out, &session_records, db, session, only, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
