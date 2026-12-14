@@ -129,6 +129,13 @@ fn cleanUserText(a: std.mem.Allocator, text: []const u8) ![]const u8 {
             }
         }
     }
+    // Freehand (and archived harnesses) inject a context envelope before the human prompt.
+    const close_context = "</context>";
+    if (std.mem.startsWith(u8, body, "<context>")) {
+        if (std.mem.indexOf(u8, body, close_context)) |close| {
+            body = std.mem.trim(u8, body[close + close_context.len ..], " \t\r\n");
+        }
+    }
     const open_notice = "<mode_notice>";
     const close_notice = "</mode_notice>";
     if (std.mem.indexOf(u8, body, open_notice) == null) return a.dupe(u8, body);

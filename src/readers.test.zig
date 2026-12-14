@@ -347,7 +347,7 @@ test "freehand file store reads transcript with sibling session and config metad
         \\{"provider":"openai-chat","model":"meta/muse-ember-1.1:free","api_base":"https://openrouter.ai/api/v1","auth":"api_key","api_key_env":"OPENROUTER_API_KEY"}
     ;
     const transcript_json =
-        \\{"items":[{"role":"user","content":"<context>\n<environment>\ncwd: /tmp/project</environment></context>"},{"role":"user","content":"Fix the failing test please"},{"role":"assistant","content":"On it","tool_calls":[{"id":"t1","type":"function","function":{"name":"bash"}}]},{"role":"tool","tool_call_id":"t1","content":"tool output"}]}
+        \\{"items":[{"role":"user","content":"<context>\n<environment>\ncwd: /tmp/project</environment></context>\nFix the failing test please"},{"role":"user","content":"Fix the failing test please"},{"role":"assistant","content":"On it","tool_calls":[{"id":"t1","type":"function","function":{"name":"bash"}}]},{"role":"tool","tool_call_id":"t1","content":"tool output"}]}
     ;
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-085226-0a36a5/session.json", .data = session_json });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = ".freehand/sessions/20261211-085226-0a36a5/config.json", .data = config_json });
@@ -372,6 +372,7 @@ test "freehand file store reads transcript with sibling session and config metad
     try testing.expectEqualStrings("2026-12-11 00-52", session.stamp);
     try testing.expectEqualStrings("Fix the failing test please", session.title);
     try testing.expectEqual(@as(usize, 3), session.messages.len);
+    try testing.expectEqualStrings("Fix the failing test please", session.messages[0].content);
     try testing.expectEqualStrings("assistant", session.messages[2].role);
     try testing.expectEqualStrings("On it", session.messages[2].content);
 }

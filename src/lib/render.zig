@@ -564,6 +564,25 @@ pub const Writer = struct {
         return null;
     }
 
+    /// Delete older files for the same session id whose titles or stamps changed.
+    /// The session id, not the human-readable filename, is the identity of an export.
+    fn removeStaleStems(self: *Writer, root: []const u8, short: []const u8, keep: []const u8) !void {
+        const needle = try std.fmt.allocPrint(self.allocator, " - {s} - ", .{short});
+        var dir = std.Io.Dir.cwd().openDir(self.io, root, .{ .iterate = true }) catch return;
+        defer dir.close(self.io);
+        var it = dir.iterate();
+        while (it.next(self.io) catch null) |entry| {
+            if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".md")) continue;
+            if (std.mem.indexOf(u8, entry.name, needle) == null) continue;
+            const stem = entry.name[0 .. entry.name.len - 3];
+            if (std.mem.eql(u8, stem, keep)) continue;
+            const md = try std.fmt.allocPrint(self.allocator, "{s}/{s}", .{ root, entry.name });
+            std.Io.Dir.cwd().deleteFile(self.io, md) catch {};
+            const js = try std.fmt.allocPrint(self.allocator, "{s}/json/{s}.json", .{ root, stem });
+            std.Io.Dir.cwd().deleteFile(self.io, js) catch {};
+        }
+    }
+
     /// Read the hash stored at the front of an existing JSON transcript.
     /// Older schema-2 files have none and are regenerated once.
     fn existingHash(self: *Writer, path: []const u8) ?[]const u8 {
@@ -591,6 +610,7 @@ pub const Writer = struct {
                 if (try self.findStem(root, short)) |existing| stem = existing;
             }
         }
+        try self.removeStaleStems(root, short, stem);
         const md_path = try std.fmt.allocPrint(a, "{s}/{s}.md", .{ root, stem });
         const json_path = try std.fmt.allocPrint(a, "{s}/{s}.json", .{ json_dir, stem });
         const md_exists = self.exists(md_path);
