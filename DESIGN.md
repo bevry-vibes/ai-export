@@ -32,7 +32,7 @@ Session-store paths and message shapes come from [agent-detect](https://github.c
 
 | Family | Harnesses |
 | --- | --- |
-| SQLite session stores | opencode (v2 + legacy parts), kilo, zcode, anythingllm, goose, crush (project-local), copilot (VS Code chat) |
+| SQLite session stores | opencode (v2 + legacy parts), kilo, zcode, anythingllm, goose, crush (project-local), copilot (VS Code chat), hermes (`~/.hermes/state.db`) |
 | JSON session directories | cline, codewhale, freehand |
 | JSONL transcript trees | codex, dsh (zstd-compressed), pi, qwen, reasonix, claude, autoclaw |
 
@@ -46,6 +46,7 @@ SQLite store paths audited against [agent-detect](https://github.com/bevry-vibes
 | kilo | `~/.local/share/kilo/kilo.db`, then `~/Library/Application Support/kilo/kilo.db` | `$XDG_DATA_HOME/kilo/kilo.db` or `~/.local/share/kilo/kilo.db` | `~/.local/share/kilo/kilo.db` |
 | goose | `~/.local/share/goose/sessions/sessions.db` | `$XDG_DATA_HOME/goose/sessions/sessions.db` or `~/.local/share/goose/sessions/sessions.db` | `%APPDATA%\Block\goose\data\sessions\sessions.db`, then `%APPDATA%\Block\goose\sessions\sessions.db` |
 | zcode | `~/.zcode/cli/db/db.sqlite` | same | same |
+| hermes | `~/.hermes/state.db` | same | same |
 | anythingllm | `~/Library/Application Support/anythingllm-desktop/storage/anythingllm.db` | `$XDG_CONFIG_HOME/anythingllm-desktop/storage/anythingllm.db` or `~/.config/anythingllm-desktop/storage/anythingllm.db` | `%APPDATA%\anythingllm-desktop\storage\anythingllm.db` |
 | copilot | `~/Library/Application Support/Code/User/globalStorage/github.copilot-chat/session-store.db` | `$XDG_CONFIG_HOME/Code/User/globalStorage/github.copilot-chat/session-store.db` or `~/.config/Code/User/globalStorage/github.copilot-chat/session-store.db` | `%APPDATA%\Code\User\globalStorage\github.copilot-chat\session-store.db` |
 | crush | `<project>/.crush/crush.db` | same | same |
@@ -60,9 +61,11 @@ Freehand keeps one directory per session under `~/.freehand/sessions/<id>/`; the
 The transport is never a provider identity on its own: a known preset endpoint host folds first (`openrouter.ai` → openrouter, `generativelanguage.googleapis.com` → google, `amazonaws.com` → amazon-bedrock, `.ai.azure.com` → azure-foundry, …), then the transport's own provider (`anthropic`, `openai-responses` → openai, `copilot` → github-copilot with its `auto` selector folded to copilotfusion for recipe resolution); an `openai-chat` transport on an unknown host stays unresolved.
 Agent-detect recipe mode still canonicalizes the final identity, as everywhere else. A `.trashed-at` sibling marks a runtime-deleted session and excludes it from discovery.
 
+Hermes keeps one canonical SQLite store at `~/.hermes/state.db` (the default profile; profile-scoped/HERMES_HOME stores are not read yet). The `sessions` table is authoritative for id/title/start/cwd/model/billing provider; the `messages` table carries the display text. The reader uses `billing_provider` as the provider and `model` as the model string, so agent-detect resolves the Nous portal identity from the raw model (e.g. `upstage/solar-mini-4-5:free` → `hermes-nous-solarmini45`). Timestamps are Unix seconds (REAL) and are converted to ISO UTC in SQL. It exports user/assistant text and excludes `role='tool'` rows, tool-call-only assistants with empty content, and `_compressed_summary=1` rows; the live log uses `active=0`/`compacted=1`, so the reader deliberately does not filter on those inverted flags. Duplicate compacted rows are retained as stored. Current-session detection reads `HERMES_SESSION_ID` or `HERMES_SESSION_CHAT_ID` before stale OpenCode/OpenClaw markers; discovery falls back to the newest Hermes session for the cwd via agent-detect.
+
 ## open items
 
-Not covered yet: Claude Desktop's IndexedDB LevelDB store, Codex's secondary SQLite mirrors (the JSONL rollouts are used instead), Copilot CLI's empty-window JSONL, and harnesses with no local transcript such as Zed on this machine.
+Not covered yet: Claude Desktop's IndexedDB LevelDB store, Codex's secondary SQLite mirrors (the JSONL rollouts are used instead), Copilot CLI's empty-window JSONL, harnesses with no local transcript such as Zed on this machine, Hermes profile-scoped stores and hosted-room/foreign session ids (only the default `~/.hermes/state.db` is read).
 
 ## output layout and naming
 

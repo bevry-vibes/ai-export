@@ -238,6 +238,37 @@ const copilot_messages =
     \\
 ;
 
+// Hermes keeps one canonical SQLite store at ~/.hermes/state.db. The sessions table carries the id/title/start/cwd/model/billing provider; the messages table carries the display text. Hermes timestamps are Unix seconds (REAL), so they are converted to ISO UTC here; model.stamp treats all-digit epoch values as seconds, but the explicit ISO form keeps the millisecond precision and the UTC offset unambiguous. Tool messages and tool-call-only assistant rows have empty display text and are excluded, matching the text-only transcript shape of the other stores.
+const hermes_sessions =
+    \\SELECT id,
+    \\  COALESCE(title,'') AS title,
+    \\  strftime('%Y-%m-%dT%H:%M:%fZ', started_at, 'unixepoch') AS time,
+    \\  COALESCE(cwd,'') AS cwd,
+    \\  COALESCE(billing_provider,'') AS provider,
+    \\  model,
+    \\  archived
+    \\FROM sessions
+    \\ORDER BY started_at DESC
+    \\
+;
+
+const hermes_messages =
+    \\SELECT CAST(m.id AS TEXT) AS id,
+    \\  strftime('%Y-%m-%dT%H:%M:%fZ', m.timestamp, 'unixepoch') AS time,
+    \\  m.role AS role,
+    \\  COALESCE(m.content,'') AS content,
+    \\  COALESCE((SELECT billing_provider FROM sessions s WHERE s.id = m.session_id),'') AS provider,
+    \\  COALESCE((SELECT model FROM sessions s WHERE s.id = m.session_id),'') AS model
+    \\FROM messages m
+    \\WHERE m.session_id = {s}
+    \\  AND m._compressed_summary = 0
+    \\  AND m.role IN ('user','assistant')
+    \\  AND m.content IS NOT NULL
+    \\  AND m.content != ''
+    \\ORDER BY m.timestamp, m.id
+    \\
+;
+
 pub const sql_specs = [_]SqlSpec{
     .{
         .harness = "opencode",
@@ -305,6 +336,13 @@ pub const sql_specs = [_]SqlSpec{
         },
         .sessions_sql = copilot_sessions,
         .messages_sql = copilot_messages,
+    },
+    .{
+        // Hermes keeps one canonical store at ~/.hermes/state.db; the default profile only.
+        .harness = "hermes",
+        .paths = &.{.{ .location = .home, .relative = ".hermes/state.db" }},
+        .sessions_sql = hermes_sessions,
+        .messages_sql = hermes_messages,
     },
 };
 
@@ -782,7 +820,14 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                 }
                 const title = model.titleOf(obj);
                 const final_title = if (title.len > 0) title else try titleFromMessages(a, messages.items, id);
-                const pair = model.parseModelPair(a, model.jstr(obj, "model") orelse "");
+                const provider = model.jstr(obj, "provider") orelse "";
+                const model_name = model.jstr(obj, "model") orelse "";
+                // Stores that carry an explicit provider column (Hermes' billing_provider) keep it even
+                // when the model string also contains a vendor prefix; otherwise parse the usual pair.
+                const pair: model.ModelPair = if (provider.len > 0)
+                    .{ .provider = provider, .model = model_name }
+                else
+                    model.parseModelPair(a, model_name);
                 try out.append(a, .{
                     .id = try a.dupe(u8, id),
                     .harness = spec.harness,

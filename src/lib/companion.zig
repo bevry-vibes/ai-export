@@ -403,6 +403,20 @@ fn appendLoadedSession(
 }
 
 fn detectCurrent(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, resolver: *identity.Resolver) !model.Session {
+    if (env.get("HERMES_SESSION_ID")) |id| {
+        if (id.len > 0) {
+            const found = try collect(a, io, env, "hermes", .{ .id = id });
+            if (found.items.len == 0) return error.SessionNotFound;
+            return found.items[0];
+        }
+    }
+    if (env.get("HERMES_SESSION_CHAT_ID")) |id| {
+        if (id.len > 0) {
+            const found = try collect(a, io, env, "hermes", .{ .id = id });
+            if (found.items.len == 0) return error.SessionNotFound;
+            return found.items[0];
+        }
+    }
     if (env.get("OPENCODE_SESSION_ID")) |id| {
         if (id.len > 0) {
             const found = try collect(a, io, env, "opencode", .{ .id = id });

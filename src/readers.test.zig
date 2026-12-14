@@ -69,6 +69,63 @@ test "zcode sqlite store reads text parts and filters non-text messages" {
     try testing.expectEqualStrings("builtin:zai-coding-plan", session.messages[1].provider);
 }
 
+test "hermes sqlite store reads text turns and hides tool/tool-call-only/summary rows" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, ".hermes");
+    const home = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const db = try std.fs.path.join(a, &.{ home, ".hermes/state.db" });
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", home);
+
+    const sql =
+        \\CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, started_at REAL, cwd TEXT, billing_provider TEXT, model TEXT, archived INTEGER);
+        \\CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL, content TEXT, tool_calls TEXT, timestamp REAL, active INTEGER NOT NULL, compacted INTEGER NOT NULL, _compressed_summary INTEGER NOT NULL);
+        \\INSERT INTO sessions VALUES ('sess_hermes','Hermes test',1797225907.475203,'/tmp/hermes-project','nous','upstage/solar-mini-4-5:free',0);
+        \\INSERT INTO messages VALUES (1,'sess_hermes','user','hello',NULL,1797226106.302825,0,1,0);
+        \\INSERT INTO messages VALUES (2,'sess_hermes','assistant','', '{"name":"bash"}',1797226107.5,0,1,0);
+        \\INSERT INTO messages VALUES (3,'sess_hermes','tool','tool output',NULL,1797226108.0,0,0,0);
+        \\INSERT INTO messages VALUES (4,'sess_hermes','assistant','answer',NULL,1797226110.25,0,1,0);
+        \\INSERT INTO messages VALUES (5,'sess_hermes','user','second',NULL,1797226120.0,0,1,0);
+        \\INSERT INTO messages VALUES (6,'sess_hermes','assistant','summary',NULL,1797226130.0,1,0,1);
+        \\
+    ;
+    const created = exec.run(a, std.testing.io, &.{ "sqlite3", db }, sql) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    if (created.code != 0) return error.SkipZigTest;
+
+    var sessions: std.ArrayList(model.Session) = .empty;
+    var stats = readers.Stats{};
+    readers.collectSqlSessions(a, std.testing.io, &env, &sessions, &stats, "hermes", null, null) catch |err| switch (err) {
+        error.SqliteUnavailable => return error.SkipZigTest,
+        else => return err,
+    };
+
+    try testing.expectEqual(@as(usize, 1), sessions.items.len);
+    const session = sessions.items[0];
+    try testing.expectEqualStrings("sess_hermes", session.id);
+    try testing.expectEqualStrings("Hermes test", session.title);
+    try testing.expectEqualStrings("/tmp/hermes-project", session.cwd);
+    try testing.expectEqualStrings("nous", session.provider);
+    try testing.expectEqualStrings("upstage/solar-mini-4-5:free", session.model);
+    try testing.expectEqual(@as(usize, 3), session.messages.len);
+    try testing.expectEqualStrings("user", session.messages[0].role);
+    try testing.expectEqualStrings("hello", session.messages[0].content);
+    try testing.expectEqualStrings("2026-12-14T05:28:26.303Z", session.messages[0].time);
+    try testing.expectEqualStrings("assistant", session.messages[1].role);
+    try testing.expectEqualStrings("answer", session.messages[1].content);
+    try testing.expectEqualStrings("user", session.messages[2].role);
+    try testing.expectEqualStrings("second", session.messages[2].content);
+    try testing.expectEqualStrings("nous", session.messages[0].provider);
+    try testing.expectEqualStrings("upstage/solar-mini-4-5:free", session.messages[0].model);
+}
+
 test "opencode archived sessions are hidden from discovery but readable by id" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
