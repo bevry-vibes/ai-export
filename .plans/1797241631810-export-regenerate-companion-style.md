@@ -46,7 +46,15 @@ Dry-run archive discovered hermes 1, freehand 15 and dsh 1 sessions (dsh's zstd 
 
 `state.json` now includes `harness` (the harness currently being written) and `harness_queue` (the harnesses still to come), and sessions are written harness by harness so the ETA reflects the active sweep rather than an undifferentiated session count.
 
-### 6. Full sweep — in progress
+### 6. Injected-wrapper handling (`9eaa351`)
+
+- Codex's first message (`# AGENTS.md instructions` + `<INSTRUCTIONS>` + `<environment_context>`) is now classified as `context: true` and rendered as `# context`, excluded by default and available via `--[no-]contexts` / `--only=contexts` alongside prompts, responses and updates.
+- `<system-reminder>…</system-reminder>` blocks are stripped from every user message, including SQLite-backed harnesses (readers now route those through `normalize.cleanUserText`).
+- Cline's `<user_input mode="…">…</user_input>` wrapper is removed around the prompt, leaving the human text.
+
+Verified: a codex export shows no `# context` by default and exactly one with `--contexts`; kilo `.md` exports contain zero `<system-reminder>` blocks.
+
+### 7. Full sweep — in progress
 
 A scan found 140 duplicated session ids left over from exports made before the session-id fix (crush 75, chatgpt 28, cline 16, claude 10, anythingllm 6, opencode 2, pi 1, qwen 1, codewhale 1). A full `ai-export archive --overwrite=yes` with the fixed binary and titles is running; it removes stale files by session id as it writes.
 

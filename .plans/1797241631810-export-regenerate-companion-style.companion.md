@@ -740,3 +740,125 @@ Batch 2 is still on typingmind. Once it finishes I'll re-run the nine affected h
 just do a full sweep, the reason it takes so long is title generations, and that will be cached, so it will be quicker
 
 also as state.json is going harness by harness, have its current harness and harness queue reflected in state.json otherwise eta is misleading
+
+---
+
+# response: Update to `harness`/`harness_queue` fields
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274fe2c36001YyKxYeS2GoZDIL", "time": "2026-12-14T14:39:04.257Z" }
+```
+
+Plan updated (`9a3b853`). The full sweep is running in the background with the new `harness`/`harness_queue` state fields. I'll verify duplicate cleanup and the state output when it completes.
+
+---
+
+# prompt: Impact of context on freehand
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2750eebf1001ipKc97NlJ8Tvod", "time": "2026-12-14T14:57:22.093Z" }
+```
+
+Does/would that <context> change affect anything else, or just freehand?
+
+---
+
+# response: Freehand-specific vs. SQLite-based messaging
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275100d09001yQgI7l2TVcK3hG", "time": "2026-12-14T14:58:35.935Z" }
+```
+
+Not freehand-specific in code — but narrow in practice.
+
+**Where it applies:** the rule lives in `normalize.cleanUserText`, so it runs on every **user** message that goes through `normalize.collectMessages` — the JSON/file transcript stores (cline, codex, claude, freehand, dsh, pi, qwen, reasonix, autoclaw, codewhale, external archives). It strips only a `<context>…</context>` envelope at the very start of the message.
+
+**Where it does not apply:** SQLite-backed stores (opencode, kilo, zcode, anythingllm, goose, crush, copilot, hermes) append their `content` column straight into `model.Message` in `readers.zig`, bypassing `cleanUserText`. Their prompts are untouched.
+
+**What actually uses this shape:** a scan of the exports shows no other harness leading with `<context>`. Codex injects `<environment_context>` (a different tag), Kilo uses `<system-reminder>`, and Cline uses `<user_input>` — each handled separately. Only freehand and a few external-archive sessions had the leading `<context>` envelope, and after the current sweep no `.md` starts with one.
+
+One caveat: a human prompt that literally begins with `<context>` and contains `</context>` would be truncated to the text after that closing tag. The check is anchored at position 0, which limits it, but it isn't harness-gated. If you want it strictly freehand-only, I can gate it on the harness rather than the shape.
+
+---
+
+# prompt: Codex and Kilo tags
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2751382ab0015kkRKoFO36ZxXc", "time": "2026-12-14T15:02:23.114Z" }
+```
+
+> Codex injects <environment_context> (a different tag), Kilo uses
+
+---
+
+# response: Analysis of AI system context files
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275158679001iCeOOoW8uPl3xs", "time": "2026-12-14T15:04:34.738Z" }
+```
+
+Here's what's actually in the exports (all paths under `~/AI`):
+
+**1. Codex — `<environment_context>`**
+
+`codex/2026-11-18 22-49 - 6e32c7ac - We are now running on macos, in ChatGPT.md`, first entry `# prompt: Instructions for agent-detect`:
+
+```text
+# AGENTS.md instructions for /Users/balupton/Projects/vibes/agent-detect
+
+<INSTRUCTIONS>
+# AGENTS.md
+...
+</INSTRUCTIONS>
+<environment_context>
+  <cwd>/Users/balupton/Projects/vibes/agent-detect</cwd>
+  <shell>bash</shell>
+  <current_date>2026-11-13</current_date>
+  <filesystem><workspace_roots>…</workspace_roots></filesystem>
+</environment_context>
+```
+
+This is Codex's injected system context, wrapped as a user message. It is **not** a leading `<context>` tag, so the freehand fix doesn't touch it.
+
+**2. Kilo — `<system-reminder>`**
+
+`kilo/2026-08-30 17-02 - 416bbde0 - Plan macOS menubar entry implementation.md`, `# prompt` at line 118:
+
+```text
+Okay, let's do it.
+<system-reminder>
+The active agent has changed from Ask to Code.
+Previous Ask-mode behavioral restrictions no longer apply.
+...
+</system-reminder>
+```
+
+Here the human text comes first and the injected notice is **appended**, so a leading-tag rule wouldn't catch it.
+
+**3. Cline — `<user_input>`**
+
+`cline/2026-09-03 12-29 - e8f12a02 - Users balupton Projects vibes agent-detect zig-out bin agent-detect-de.md`, line 7:
+
+```text
+<user_input mode="act">run `/.../agent-detect-dev fixtures capture` in the current working directory and report the result</user_input>
+```
+
+A leading wrapper around the whole prompt — already stripped by `cleanUserText`; this file predates the running sweep.
+
+**4. Literal `<context>`**
+
+No `.md` contains a literal `<context>` tag now — the freehand one is gone after the fix. The remaining grep hits are in TypingMind **archives `.json`** and are attributes like `<explanation context="None">` / `<translation language="Indonesian" context="None">`, i.e. model-output metadata, not injected envelopes.
+
+So the unhandled cases are Codex's `<INSTRUCTIONS>`/`<environment_context>` block and Kilo's trailing `<system-reminder>` block. The `.json` exports retain all of this raw by design; only the `.md` rendering is filtered.
+
+---
+
+# prompt: Improving system prompts and context
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2751a0182001O4JpuUsT2RcGq1", "time": "2026-12-14T15:09:28.557Z" }
+```
+
+1. that entire first message is not a prompt, it should be trimmed, perhaps introduce a new type alongside prompts/updates/responses called context(s)
+2. prune system-reminder blocks
+3. remove the wrapping around user_input
