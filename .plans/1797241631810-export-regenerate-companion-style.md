@@ -3,7 +3,7 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running with archives included. Dry-run with `--no-archives` reported 1028 sessions; the running pass also imports the external archives.
+Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running with archives included, followed by per-harness batches because the full pass exceeds the 2-hour tool cap. Two export defects found during verification were fixed.
 
 ## The directive
 
@@ -37,7 +37,12 @@ Regenerate the existing `~/AI` exports: do **not** purge; generate any new sessi
 
 Dry-run archive discovered hermes 1, freehand 15 and dsh 1 sessions (dsh's zstd reader included); their `~/AI` directories will be created by this run. Kagi uses cached responses when `KAGI_SESSION` is absent.
 
-### 4. Run the regenerate — in progress
+### 4. Export defects found during the run — fixed (`7985125`)
+
+- Freehand's first user message carries a `<context>…<project_instructions>…AGENTS.md…</context>` envelope before the real prompt. `normalize.cleanUserText` now strips a leading `<context>…</context>` block, so the first prompt is the human text only.
+- `--overwrite=yes` keyed files by the generated stem (date + title), so a changed title produced a second file for the same session. `Writer.removeStaleStems` matches by the short hash of the **session id** and deletes older files for that id. Verified: the duplicate zcode and kilo pairs collapsed to one file each. Every harness has a session id — file stores fall back to the transcript filename stem, SQLite stores use row ids, Kagi uses API ids; only *message* ids can be absent, which DESIGN already documents.
+
+### 5. Run the regenerate — in progress
 
 After the above are green:
 

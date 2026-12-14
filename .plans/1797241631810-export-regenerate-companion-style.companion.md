@@ -630,3 +630,59 @@ Plan updated (`251cf58`); all prerequisites marked done with the dry-run counts 
 ```
 
 wait, the regen should also be from the archives as well
+
+---
+
+# response: Restarting the regenerate process
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274473972001oSmEXSd13J0AQV", "time": "2026-12-14T11:19:14.558Z" }
+```
+
+Restarted the regenerate with archives included (default) and corrected the plan (`d042208`). Waiting on the background run; I'll verify the export output once it completes.
+
+---
+
+# response: Harnessing per-harness batches
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274b5e849001fEbyIEDFN30J4A", "time": "2026-12-14T13:20:08.275Z" }
+```
+
+Resuming in per-harness batches (claude + chatgpt first); each batch stays under the 2-hour cap. I'll continue through the remaining harnesses as each finishes.
+
+---
+
+# response: Batch 2 harness progress
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274ef0217001rntN0a4UQ9rjzJ", "time": "2026-12-14T14:22:30.436Z" }
+```
+
+Batch 2 is running (kagi → crush → typingmind). I'll continue with the remaining harnesses when it finishes.
+
+---
+
+# prompt: Distinguishing freehand export files
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274f0cf7d001Mf364wL9jfy5K1", "time": "2026-12-14T14:24:28.640Z" }
+```
+
+freehand export seems to contain the `AGENTS.md` file before the initial human prompt, is there any way to distinguish that? so the initial human prompt for the single freehand export should have been just:
+
+> You are now running in github.com/microsoft/freehand - provider is openrouter - model is meta/muse-ember-1.1:free - add support for this harness to agent-detect.
+
+second issue, overwrite=yes seems to have been based on the full-filename resulting in duplicates, rather than the session-id. For instance, here are some duplicates now:
+
+```
+/Users/balupton/AI/zcode/2026-09-03\ 13-12\ -\ dfe5a70c\ -\ Draining\ agent-detect\ project\ on\ macOS.md
+/Users/balupton/AI/zcode/2026-09-03\ 13-12\ -\ dfe5a70c\ -\ Resuming\ session\ Verify\ harness\ pi\ opencode-go\ model\ hy4-preview\ detec.md 
+```
+
+```
+/Users/balupton/AI/kilo/2026-08-07\ 18-41\ -\ 2ebde053\ -\ Clone\ to\ \`\ tmp\ ndim-api-check\ \`\ and\ generate\ minimal\ \`main.zig\`\ to\ que.md
+/Users/balupton/AI/kilo/2026-08-07\ 18-41\ -\ 2ebde053\ -\ Retrieving\ SQLite\ database\ data\ using\ Zig.md 
+```
+
+The session id should be used for internal file comparisons, the date and the title in the filename is for human benefit. Do all harnesses provide session ids, or have we documented an instance where a harness does not?
