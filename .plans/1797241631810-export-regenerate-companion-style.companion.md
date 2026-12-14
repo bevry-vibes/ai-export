@@ -610,3 +610,23 @@ Code fixes pass tests/build; the new harnesses are discovered (hermes 1, freehan
 ```
 
 Dry-run is scanning the full store set in the background. I'll start the write run once it reports.
+
+---
+
+# response: AI model dry-run completion status
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27444712d001IyAr234ouzm8tP", "time": "2026-12-14T11:16:12.215Z" }
+```
+
+Plan updated (`251cf58`); all prerequisites marked done with the dry-run counts recorded. The `~/AI` regenerate is still running in the background — I'll verify its output and report once it completes.
+
+---
+
+# prompt: Regen from archives
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274468449001QStX7Lis0PPcK2", "time": "2026-12-14T11:18:28.253Z" }
+```
+
+wait, the regen should also be from the archives as well

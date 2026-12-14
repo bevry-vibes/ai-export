@@ -3,7 +3,7 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running. Dry-run reported 1028 sessions, 202 noise filtered, 105 skipped, 0 failed and 0 unresolved identities.
+Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running with archives included. Dry-run with `--no-archives` reported 1028 sessions; the running pass also imports the external archives.
 
 ## The directive
 
@@ -44,8 +44,8 @@ After the above are green:
 ```sh
 ./scripts/zig build
 ./scripts/zig build test
-ai-export archive --dry-run --no-archives       # confirm discovery and counts
-ai-export archive --overwrite=yes --no-archives # no --overwrite=purge
+ai-export archive --dry-run                      # confirm discovery and counts, including archives
+ai-export archive --overwrite=yes                # no --overwrite=purge; archives included by default
 ```
 
 Verify: no harness directory was purged; new hermes/freehand/dsh files exist; sampled `.md` files have titled headings and `time`; update entries are absent; JSON `content_hash` values refreshed; `state.json` counts increase only by new sessions.
@@ -54,5 +54,5 @@ Verify: no harness directory was purged; new hermes/freehand/dsh files exist; sa
 
 - Title generation for ~1,000 sessions uses on-device Desert Ant Title with no on-disk cache; run with the provider available and budget for a slow first pass.
 - `--overwrite=yes` regenerates attachments too; confirm no attachment loss in sampled harnesses.
-- External archives (`chatgpt`, `typingmind`) are imported by default now; use `--no-archives` for a live-store-only run.
+- External archives (`chatgpt`, `typingmind`) are included in this regenerate; `--no-archives` would restrict it to live stores.
 - `~/AI` is outside the repository; export files are not committed, only the code and this plan.
