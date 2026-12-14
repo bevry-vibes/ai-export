@@ -3,7 +3,7 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running with archives included, followed by per-harness batches because the full pass exceeds the 2-hour tool cap. Two export defects found during verification were fixed.
+Status: **implemented** — all code work and the full `~/AI` regenerate are complete. The full pass exceeded the 2-hour tool cap twice, so it was resumed harness by harness using the `harness`/`harness_queue` fields in `state.json`.
 
 ## The directive
 
@@ -54,7 +54,15 @@ Dry-run archive discovered hermes 1, freehand 15 and dsh 1 sessions (dsh's zstd 
 
 Verified: a codex export shows no `# context` by default and exactly one with `--contexts`; kilo `.md` exports contain zero `<system-reminder>` blocks.
 
-### 7. Full sweep — in progress
+### 7. Full sweep — done
+
+`ai-export archive --overwrite=yes` with titles and archives included ran across every harness. Final verification:
+
+- **0 duplicated session ids** across all export directories (down from 140).
+- **0 `# context` headings** by default; codex's injected envelope appears only with `--contexts`.
+- **0 injected wrappers** in normal exports: the only `.md` containing `<user_input>`, `<system-reminder>` or `<context>` is the export of this workstream itself, where those strings are quoted in the conversation.
+- Freehand's first prompt is the human text only; sampled Kilo/other `.md` files have titled headings and `time` in metadata.
+- All harnesses were written, including new hermes (1), freehand (1) and dsh (1) directories; `state.json` reported the active harness and remaining queue throughout, ending with claude and an empty queue.
 
 A scan found 140 duplicated session ids left over from exports made before the session-id fix (crush 75, chatgpt 28, cline 16, claude 10, anythingllm 6, opencode 2, pi 1, qwen 1, codewhale 1). A full `ai-export archive --overwrite=yes` with the fixed binary and titles is running; it removes stale files by session id as it writes.
 

@@ -862,3 +862,49 @@ So the unhandled cases are Codex's `<INSTRUCTIONS>`/`<environment_context>` bloc
 1. that entire first message is not a prompt, it should be trimmed, perhaps introduce a new type alongside prompts/updates/responses called context(s)
 2. prune system-reminder blocks
 3. remove the wrapping around user_input
+
+---
+
+# response: Codex message context and user input updates
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275204a000015y7Y01MBd8HoGu", "time": "2026-12-14T15:16:20.121Z" }
+```
+
+All three are handled and committed (`9eaa351`, plan updated in `e4451c4`):
+
+1. **Codex first message** is now a `context` message, rendered as `# context` rather than `# prompt`. It's excluded by default, with `--[no-]contexts` and `--only=contexts` alongside the other filters. Verified: a codex export has 0 `# context` entries by default and 1 with the flag.
+2. **`<system-reminder>` blocks** are stripped from every user message. I found Kilo was bypassing the sanitizer because SQLite stores append `content` directly, so `readers.zig` now routes those through `normalize.cleanUserText` too. Verified: 0 Kilo `.md` files contain the tag.
+3. **`<user_input>` wrapper** is removed around Cline prompts, leaving only the human text.
+
+The earlier sweep was cancelled so exports wouldn't be stale; a fresh full sweep is running now with all fixes, including the harness-aware `state.json` fields and session-id-based duplicate cleanup. I'll verify duplicates and the wrapper/context results when it finishes.
+
+---
+
+# response: Batch A and Batch B processing
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2758e6553001WTJ76io87YKrjd", "time": "2026-12-14T17:16:36.060Z" }
+```
+
+Batch A is running (goose → crush → copilot → hermes). After it completes I'll run batch B (chatgpt → typingmind → claude), then re-scan for duplicates and verify the context/reminder results in the final exports.
+
+---
+
+# response: ChatGPT and typingmind integration
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275969262001R6JwEZ4itr9vZ8", "time": "2026-12-14T17:25:31.886Z" }
+```
+
+Batch B1 is running (chatgpt → typingmind). Claude is the last harness after that.
+
+---
+
+# response: Claude final harness running duplicate scan
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275cf01a2001XAHBASUdgdA4gH", "time": "2026-12-14T18:27:10.381Z" }
+```
+
+Claude is the final harness now running. Once it completes I'll run the final duplicate scan and verify the wrapper/context changes in the exports.
