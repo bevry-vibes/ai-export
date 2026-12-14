@@ -314,7 +314,7 @@ pub fn sessionHash(a: std.mem.Allocator, session: Session) ![]const u8 {
     return std.fmt.allocPrint(a, "{x:0>16}", .{h.final()});
 }
 
-pub const OverwriteMode = enum { yes, changed, no };
+pub const OverwriteMode = enum { yes, changed, no, purge };
 
 const CopiedAttachment = struct {
     index: usize,
@@ -333,11 +333,12 @@ pub const Writer = struct {
     mode: OverwriteMode = .changed,
     attachment_count: usize = 0,
 
-    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8, agent: ?AgentResolver, include_updates: bool) !Writer {
+    pub fn init(a: std.mem.Allocator, io: std.Io, output: []const u8, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8, agent: ?AgentResolver, include_updates: bool) !Writer {
         try std.Io.Dir.cwd().createDirPath(io, output);
-        const effective: OverwriteMode = if (purge) .yes else mode;
+        const purging = mode == .purge;
+        const effective: OverwriteMode = if (purging) .yes else mode;
         var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent, .include_updates = include_updates, .mode = effective };
-        try self.clean(purge, effective, only, harnesses);
+        try self.clean(purging, effective, only, harnesses);
         return self;
     }
 
@@ -377,7 +378,7 @@ pub const Writer = struct {
     /// Every run regenerates the harness directories it writes: wipe them first
     /// so stale files (including Finder-style numbered copies) cannot survive a
     /// rename, and clear the generated root files that are about to be rewritten.
-    /// `--purge` extends this to every generated directory and root file, but
+    /// `--overwrite=purge` extends this to every generated directory and root file, but
     /// only for the selected harness when `--harness` narrows the run.
     fn clean(self: *Writer, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8) !void {
         var dir = std.Io.Dir.cwd().openDir(self.io, self.output, .{ .iterate = true }) catch return;

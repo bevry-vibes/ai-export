@@ -98,12 +98,11 @@ pub const usage =
     \\        Keep Kagi threads marked temporary. They are omitted by default.
     \\    --import-archives
     \\        Import every archive under `<output>/archives`. Opt-in.
-    \\    --purge
-    \\        Delete every generated harness directory and report, not only this run's.
-    \\    --overwrite[=changed|yes|no] |  --[no-]overwrite
+    \\    --overwrite[=changed|yes|no|purge] |  --[no-]overwrite
     \\        If omitted or `changed`, rewrite only when session data changed.
     \\        If disabled or `no`, never touch existing files.
     \\        If enabled or `yes`, regenerate every selected session.
+    \\        If `purge`, delete every generated directory and report before writing, not only this run's.
     \\    --include-noise
     \\        Keep agent-detect fixture-capture sessions.
     \\    --dry-run

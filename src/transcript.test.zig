@@ -284,17 +284,17 @@ test "writer skips unchanged sessions unless overwrite is yes" {
     };
     const session = testSession(&messages);
 
-    var first = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
+    var first = try render.Writer.init(a, io, output, .changed, "", &harnesses, null, false);
     try first.writeSession(session);
     try testing.expectEqual(@as(usize, 1), first.written);
     try testing.expectEqual(@as(usize, 0), first.skipped);
 
-    var second = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
+    var second = try render.Writer.init(a, io, output, .changed, "", &harnesses, null, false);
     try second.writeSession(session);
     try testing.expectEqual(@as(usize, 0), second.written);
     try testing.expectEqual(@as(usize, 1), second.skipped);
 
-    var third = try render.Writer.init(a, io, output, false, .no, "", &harnesses, null, false);
+    var third = try render.Writer.init(a, io, output, .no, "", &harnesses, null, false);
     try third.writeSession(session);
     try testing.expectEqual(@as(usize, 0), third.written);
     try testing.expectEqual(@as(usize, 1), third.skipped);
@@ -304,7 +304,7 @@ test "writer skips unchanged sessions unless overwrite is yes" {
         .{ .id = "msg_2", .role = "assistant", .content = "hi again" },
     };
     const changed = testSession(&changed_messages);
-    var fourth = try render.Writer.init(a, io, output, false, .changed, "", &harnesses, null, false);
+    var fourth = try render.Writer.init(a, io, output, .changed, "", &harnesses, null, false);
     try fourth.writeSession(changed);
     try testing.expectEqual(@as(usize, 1), fourth.written);
     try testing.expectEqual(@as(usize, 0), fourth.skipped);
@@ -337,7 +337,7 @@ test "writer clears only the harnesses in scope with overwrite" {
     }
 
     const harnesses = [_][]const u8{"opencode"};
-    var writer = try render.Writer.init(a, io, output, false, .yes, "", &harnesses, null, false);
+    var writer = try render.Writer.init(a, io, output, .yes, "", &harnesses, null, false);
     _ = &writer;
 
     try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
@@ -374,7 +374,7 @@ test "purge with a harness keeps other harnesses" {
     }
 
     const harnesses = [_][]const u8{"opencode"};
-    var writer = try render.Writer.init(a, io, output, true, .changed, "opencode", &harnesses, null, false);
+    var writer = try render.Writer.init(a, io, output, .purge, "opencode", &harnesses, null, false);
     _ = &writer;
 
     try testing.expect(!try existsAt(io, output, "opencode/stale.md"));

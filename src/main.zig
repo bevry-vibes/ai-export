@@ -462,7 +462,6 @@ fn mainInner(init: std.process.Init) !u8 {
     var include_temporary = false;
     var include_updates = false;
     var overwrite: render.OverwriteMode = .changed;
-    var purge = false;
     var archive_paths: std.ArrayList([]const u8) = .empty;
     var share_ids: std.ArrayList([]const u8) = .empty;
     var args = std.process.Args.Iterator.initAllocator(init.minimal.args, a) catch return 1;
@@ -559,8 +558,6 @@ fn mainInner(init: std.process.Init) !u8 {
             try share_ids.append(a, arg["--kagi-share=".len..]);
         } else if (std.mem.eql(u8, arg, "--import-archives")) {
             import_archives = true;
-        } else if (std.mem.eql(u8, arg, "--purge")) {
-            purge = true;
         } else if (std.mem.eql(u8, arg, "--overwrite")) {
             overwrite = .yes;
         } else if (std.mem.eql(u8, arg, "--no-overwrite")) {
@@ -573,6 +570,8 @@ fn mainInner(init: std.process.Init) !u8 {
                 overwrite = .changed;
             } else if (std.mem.eql(u8, value, "no")) {
                 overwrite = .no;
+            } else if (std.mem.eql(u8, value, "purge")) {
+                overwrite = .purge;
             } else {
                 writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "invalid --overwrite value: {s}", .{value})));
                 return 2;
@@ -773,7 +772,7 @@ fn mainInner(init: std.process.Init) !u8 {
         const gop = try harness_seen.getOrPut(session.harness);
         if (!gop.found_existing) try harness_list.append(a, session.harness);
     }
-    var writer = if (dry_run) null else try render.Writer.init(a, io, output, purge, overwrite, only, harness_list.items, identities.agentResolver(), include_updates);
+    var writer = if (dry_run) null else try render.Writer.init(a, io, output, overwrite, only, harness_list.items, identities.agentResolver(), include_updates);
     if (writer) |*w| w.title = if (titles) title_gen.titleFilter() else null;
     progress.phase = "writing";
     progress.total = sessions.items.len;
