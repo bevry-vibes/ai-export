@@ -22,6 +22,7 @@ const companion_mod = @import("lib/companion.zig");
 const inspect_mod = @import("lib/inspect.zig");
 const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
+const title_mod = @import("lib/title.zig");
 const platform = @import("lib/platform.zig");
 const tool = @import("lib/tool.zig");
 const trash = @import("lib/trash.zig");
@@ -522,7 +523,6 @@ fn mainInner(init: std.process.Init) !u8 {
     var dry_run = false;
     var want_kagi = false;
     var import_archives = false;
-    var title_generation = true;
     var title_budget: usize = 100;
     var include_noise = false;
     var include_temporary = false;
@@ -552,25 +552,38 @@ fn mainInner(init: std.process.Init) !u8 {
         }
     }
 
-    if (positional.items.len == 0) {
+    var title_gen = title_mod.Generator.init(a, io, env);
+    var titles = title_gen.available();
+    var action_args: std.ArrayList([]const u8) = .empty;
+    for (positional.items) |arg| {
+        if (std.mem.eql(u8, arg, "--titles")) {
+            titles = true;
+        } else if (std.mem.eql(u8, arg, "--no-titles")) {
+            titles = false;
+        } else {
+            try action_args.append(a, arg);
+        }
+    }
+    const argv = action_args.items;
+
+    if (argv.len == 0) {
         writeOut(io, try help.withError(a, "missing action: use `companion`, `view`, `inspect`, `archive`, or `noise`"));
         return 2;
     }
-    if (std.mem.eql(u8, positional.items[0], "archive")) {
-        _ = positional.orderedRemove(0);
-    } else if (std.mem.eql(u8, positional.items[0], "session")) {
+    if (std.mem.eql(u8, argv[0], "archive")) {
+    } else if (std.mem.eql(u8, argv[0], "session")) {
         writeOut(io, try help.withError(a, "session was renamed to view; use `ai-export view`"));
         return 2;
-    } else if (std.mem.eql(u8, positional.items[0], "companion")) {
+    } else if (std.mem.eql(u8, argv[0], "companion")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try companion_mod.run(a, io, home, env, positional.items[1..]);
+        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
-    } else if (std.mem.eql(u8, positional.items[0], "inspect")) {
+    } else if (std.mem.eql(u8, argv[0], "inspect")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");
             return 1;
@@ -579,12 +592,12 @@ fn mainInner(init: std.process.Init) !u8 {
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
-    } else if (std.mem.eql(u8, positional.items[0], "view")) {
+    } else if (std.mem.eql(u8, argv[0], "view")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try view_mod.run(a, io, home, env, positional.items[1..]);
+        const outcome = try view_mod.run(a, io, home, env, argv[1..], titles);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -593,12 +606,12 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", positional.items[1..]);
+        return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", argv[1..]);
     } else {
-        writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised action: {s}", .{positional.items[0]})));
+        writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised action: {s}", .{argv[0]})));
         return 2;
     }
-    for (positional.items) |arg| {
+    for (argv[1..]) |arg| {
         if (std.mem.eql(u8, arg, "--help") or std.mem.eql(u8, arg, "-h")) {
             writeOut(io, usage);
             return 0;
@@ -612,8 +625,6 @@ fn mainInner(init: std.process.Init) !u8 {
             try share_ids.append(a, arg["--kagi-share=".len..]);
         } else if (std.mem.eql(u8, arg, "--import-archives")) {
             import_archives = true;
-        } else if (std.mem.eql(u8, arg, "--no-title-generation")) {
-            title_generation = false;
         } else if (std.mem.startsWith(u8, arg, "--title-budget=")) {
             title_budget = std.fmt.parseInt(usize, arg["--title-budget=".len..], 10) catch 100;
         } else if (std.mem.eql(u8, arg, "--purge")) {
@@ -784,7 +795,7 @@ fn mainInner(init: std.process.Init) !u8 {
     } else |_| {}
     var titled: usize = 0;
     var budget = title_budget;
-    if (title_generation) {
+    if (titles) {
         progress.phase = "titles";
         for (sessions.items) |*session| {
             if (try generateTitle(a, io, env, &title_cache, &budget, session.*)) |title| {

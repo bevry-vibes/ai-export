@@ -230,13 +230,12 @@ fn appendWarning(stderr: *std.ArrayList(u8), a: std.mem.Allocator, missing: usiz
     try stderr.appendSlice(a, try std.fmt.allocPrint(a, "warning: {d} message(s) have no timestamp; time omitted\n", .{missing}));
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool) !Outcome {
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList([]const u8) = .empty;
     var only: Only = .all;
     var only_seen = false;
     var as_json = false;
-    var want_titles = false;
     var want_redact = false;
     var inherit = true;
     var include_updates = false;
@@ -256,8 +255,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             only_seen = true;
         } else if (std.mem.eql(u8, arg, "--json")) {
             as_json = true;
-        } else if (std.mem.eql(u8, arg, "--title")) {
-            want_titles = true;
         } else if (std.mem.eql(u8, arg, "--redact")) {
             want_redact = true;
         } else if (std.mem.eql(u8, arg, "--inherit")) {
@@ -350,13 +347,14 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
 
     var redactor = redact.Redactor.init(a, io, env);
     var title_gen = title_mod.Generator.init(a, io, env);
-    if (want_titles and !title_gen.available()) {
+    var titles_available = titles;
+    if (titles_available and !title_gen.available()) {
         try stderr.appendSlice(a, "warning: Desert Ant Title is not installed; headings will be untitled\n");
-        want_titles = false;
+        titles_available = false;
     }
 
     const body_filter: ?render.BodyFilter = if (want_redact) redactor.bodyFilter() else null;
-    const title_filter: ?render.TitleFilter = if (want_titles) title_gen.titleFilter() else null;
+    const title_filter: ?render.TitleFilter = if (titles_available) title_gen.titleFilter() else null;
     const options = render.Options{
         .include_summaries = false,
         .include_updates = include_updates,
@@ -397,7 +395,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
                 did_redact = !std.mem.eql(u8, body, raw_body);
             }
             var title: ?[]const u8 = null;
-            if (want_titles) title = title_gen.apply(body) catch |err| switch (err) {
+            if (titles_available) title = title_gen.apply(body) catch |err| switch (err) {
                 error.TitleUnavailable, error.TitleFailed => null,
                 else => return err,
             };
@@ -416,7 +414,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             try appendJsonNullableString(a, &out, time);
             try out.appendSlice(a, ",\"body\":");
             try appendJsonString(a, &out, body);
-            if (want_titles) {
+            if (titles_available) {
                 try out.appendSlice(a, ",\"title\":");
                 try appendJsonNullableString(a, &out, title);
             }

@@ -609,7 +609,7 @@ fn resolvePruneTarget(a: std.mem.Allocator, io: std.Io, env: *const std.process.
     return found orelse error.MessageNotFound;
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool) !Outcome {
     var path: []const u8 = "";
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList(MessageArg) = .empty;
@@ -618,7 +618,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     var reason: []const u8 = "";
     var json_mode: JsonMode = .none;
     var dry_run = false;
-    var no_titles = false;
     var inherit = true;
     var include_updates = false;
     var list_prunes = false;
@@ -651,8 +650,6 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             }
         } else if (std.mem.eql(u8, arg, "--dry-run")) {
             dry_run = true;
-        } else if (std.mem.eql(u8, arg, "--no-titles")) {
-            no_titles = true;
         } else if (std.mem.eql(u8, arg, "--inherit")) {
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {
@@ -912,7 +909,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
 
     var redactor = redact.Redactor.init(a, io, env);
     var title_gen = title_mod.Generator.init(a, io, env);
-    var titles_available = !no_titles;
+    var titles_available = titles;
     if (titles_available and !title_gen.available()) {
         titles_available = false;
         try stderr.appendSlice(a, "warning: Desert Ant Title is not installed; missing titles will stay untitled\n");

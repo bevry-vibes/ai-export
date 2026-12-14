@@ -28,6 +28,9 @@ pub const usage =
     \\--[no-]include-updates
     \\    Include intermediate progress turns and error messages as entries; by default they are dropped.
     \\    ! Applies to companion, view, and archive.
+    \\--[no-]titles
+    \\    Generate entry and session titles; enabled by default when Desert Ant Title is available.
+    \\    ! Applies to companion, view, and archive.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
@@ -52,8 +55,6 @@ pub const usage =
     \\        Emit the JSONL representation without writing.
     \\    --dry-run
     \\        Print the projected Markdown companion without writing.
-    \\    --no-titles
-    \\        Do not generate missing titles.
     \\
     \\& view [...arguments]
     \\    Print session transcripts, or selected messages, to STDOUT.
@@ -68,8 +69,6 @@ pub const usage =
     \\        Alias for `--only=prompts`.
     \\    --json
     \\        Emit JSONL instead of Markdown.
-    \\    --title
-    \\        Generate heading titles. No cache.
     \\    --redact
     \\        Redact secrets and identity data. No cache.
     \\
@@ -105,8 +104,6 @@ pub const usage =
     \\        If omitted or `changed`, rewrite only when session data changed.
     \\        If disabled or `no`, never touch existing files.
     \\        If enabled or `yes`, regenerate every selected session.
-    \\    --no-title-generation
-    \\        Skip `fm respond` title summaries.
     \\    --include-noise
     \\        Keep agent-detect fixture-capture sessions.
     \\    --dry-run
