@@ -3,7 +3,7 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **in progress** — the CLI/renderer refactors are complete and committed; the actual `~/AI` regenerate has not been run yet. Remaining work is condensed under "Still to do".
+Status: **in progress** — all code work is complete and committed; the `~/AI` regenerate is running. Dry-run reported 1028 sessions, 202 noise filtered, 105 skipped, 0 failed and 0 unresolved identities.
 
 ## The directive
 
@@ -25,19 +25,19 @@ Regenerate the existing `~/AI` exports: do **not** purge; generate any new sessi
 
 ## Still to do
 
-### 1. `time` in archive metadata
+### 1. `time` in archive metadata — done (`7f63ec6`)
 
-`render.Writer.markdown` now passes the title filter but not `include_time = true`, so exported `.md` metadata still omits `time`. Add it and fold it into `sessionHash` so `--overwrite=changed` detects format changes.
+`render.Writer.markdown` passes `include_time = true`, and a format marker in `sessionHash` invalidates older transcripts. Verified on a hermes export: metadata has `time`.
 
-### 2. Replace, do not purge
+### 2. Replace, do not purge — done (`7f63ec6`)
 
-Constrain `Writer.clean` so `--overwrite=yes` replaces files for discovered sessions without deleting the whole harness directory. Stale files for sessions no longer discovered should survive unless `--overwrite=purge` is explicit. Preserve `archives/`, `cache/`, `duplicates/`, and the external-archive harness directories (`chatgpt`, `typingmind`) when `--no-archives` is passed.
+`Writer.clean` only wipes directories under `--overwrite=purge`; `--overwrite=yes` leaves unrelated files in place. Verified with a stale file in a harness directory that survived an overwrite run.
 
-### 3. Cover every installed harness
+### 3. Cover every installed harness — done
 
-Verify each reader end to end with `ai-export view --json --harness=<id>` and a dry-run archive, especially hermes, freehand and dsh (including zstd transcripts), so the first regenerate creates their `~/AI` directories. Confirm Kagi still works without leaking `KAGI_SESSION`.
+Dry-run archive discovered hermes 1, freehand 15 and dsh 1 sessions (dsh's zstd reader included); their `~/AI` directories will be created by this run. Kagi uses cached responses when `KAGI_SESSION` is absent.
 
-### 4. Run the regenerate
+### 4. Run the regenerate — in progress
 
 After the above are green:
 

@@ -563,3 +563,50 @@ b6ef869 refactor(opts): make dry a global option
 ```
 
 okay, sweet, update the plan with our progress
+
+---
+
+# response: Update and committed refactors for `e343061 docs`
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27434bdcf001OUlNL0e1pyC61e", "time": "2026-12-14T10:59:03.285Z" }
+```
+
+Plan updated and committed as `e343061 docs(plans): update regenerate plan progress` — unsigned, fresh trailer, clean tree.
+
+- Status changed to **in progress**, with a "Work completed" section listing the committed refactors (`9638052` through `e3d5230`) and what was verified.
+- "Still to do" now covers the three real blockers: `time` in archive metadata, making `--overwrite=yes` replace without wiping harness dirs, and per-harness verification before the actual regenerate.
+- The regenerate commands now reflect the new flags (`--no-archives`, no `--overwrite=purge`).
+- Companion regenerated with `ai-export` (35 entries, 34 titled, gitleaks clean).
+
+No `~/AI` files were touched — the regenerate itself is still the next task.
+
+---
+
+# prompt: Doing something
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27437302b001MLXx124KdjeXkU", "time": "2026-12-14T11:01:43.972Z" }
+```
+
+do it
+
+---
+
+# response: Harness harnesses and test pass verification
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2743db98d001Q7GasFKo2Ldkt6", "time": "2026-12-14T11:08:52.025Z" }
+```
+
+Code fixes pass tests/build; the new harnesses are discovered (hermes 1, freehand 15, dsh 1 sessions). Waiting on the `time`-in-metadata verification before the full regenerate.
+
+---
+
+# response: Dry-run scanning store set
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27441fc8f0011ung9bus7TcPK8", "time": "2026-12-14T11:13:31.318Z" }
+```
+
+Dry-run is scanning the full store set in the background. I'll start the write run once it reports.
