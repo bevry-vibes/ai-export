@@ -42,7 +42,13 @@ Dry-run archive discovered hermes 1, freehand 15 and dsh 1 sessions (dsh's zstd 
 - Freehand's first user message carries a `<context>…<project_instructions>…AGENTS.md…</context>` envelope before the real prompt. `normalize.cleanUserText` now strips a leading `<context>…</context>` block, so the first prompt is the human text only.
 - `--overwrite=yes` keyed files by the generated stem (date + title), so a changed title produced a second file for the same session. `Writer.removeStaleStems` matches by the short hash of the **session id** and deletes older files for that id. Verified: the duplicate zcode and kilo pairs collapsed to one file each. Every harness has a session id — file stores fall back to the transcript filename stem, SQLite stores use row ids, Kagi uses API ids; only *message* ids can be absent, which DESIGN already documents.
 
-### 5. Run the regenerate — in progress
+### 5. Harness-aware progress (`7f46da7`)
+
+`state.json` now includes `harness` (the harness currently being written) and `harness_queue` (the harnesses still to come), and sessions are written harness by harness so the ETA reflects the active sweep rather than an undifferentiated session count.
+
+### 6. Full sweep — in progress
+
+A scan found 140 duplicated session ids left over from exports made before the session-id fix (crush 75, chatgpt 28, cline 16, claude 10, anythingllm 6, opencode 2, pi 1, qwen 1, codewhale 1). A full `ai-export archive --overwrite=yes` with the fixed binary and titles is running; it removes stale files by session id as it writes.
 
 After the above are green:
 
@@ -51,6 +57,7 @@ After the above are green:
 ./scripts/zig build test
 ai-export archive --dry-run                      # confirm discovery and counts, including archives
 ai-export archive --overwrite=yes                # no --overwrite=purge; archives included by default
+# re-scan: no harness directory should contain two .md files with the same session-id hash
 ```
 
 Verify: no harness directory was purged; new hermes/freehand/dsh files exist; sampled `.md` files have titled headings and `time`; update entries are absent; JSON `content_hash` values refreshed; `state.json` counts increase only by new sessions.

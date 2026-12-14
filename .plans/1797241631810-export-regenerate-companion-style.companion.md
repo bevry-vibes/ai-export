@@ -686,3 +686,57 @@ second issue, overwrite=yes seems to have been based on the full-filename result
 ```
 
 The session id should be used for internal file comparisons, the date and the title in the filename is for human benefit. Do all harnesses provide session ids, or have we documented an instance where a harness does not?
+
+---
+
+# response: Fixing freehand and zcode imports
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274f51e4a001m9SLX27pTsJSga", "time": "2026-12-14T14:29:10.869Z" }
+```
+
+Both issues are fixed and committed (`7985125`), with the plan updated (`cbbe500`).
+
+**Freehand context envelope** — yes, it's structurally distinguishable: Freehand prepends a `<context>…</context>` block containing environment details and `<project_instructions>…AGENTS.md…</project_instructions>` to the first user message. `normalize.cleanUserText` now strips a leading `<context>…</context>` block. The regenerated freehand export's first prompt is now exactly:
+
+> You are now running in github.com/microsoft/freehand - provider is openrouter - model is meta/muse-ember-1.1:free - add support for this harness to agent-detect.
+
+**Duplicate exports** — `--overwrite=yes` was building the filename stem from date + short id + title, so a changed title created a second file. `Writer.removeStaleStems` now matches files by the short hash of the **session id** and deletes older files for that id. Verified: the zcode `dfe5a70c` and kilo `2ebde053` pairs each collapsed from 2 files to 1.
+
+**Session ids** — every harness provides one: file stores use the declared id or fall back to the transcript filename stem, SQLite stores use row ids, and Kagi uses API ids. A scan of all exported session JSON found no empty ids. Only *message* ids can be absent, which DESIGN already documents.
+
+The regenerate is still in progress (the full pass exceeded the 2-hour cap, so it's running per-harness). One cleanup remains: I verified the two fixes with `--no-titles` for speed, so freehand/zcode/kilo need one final titled pass once the current batch finishes.
+
+---
+
+# prompt: Duplicate export removal and hash matching
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274fa137b001vJ0pLxpZxBeORX", "time": "2026-12-14T14:34:35.875Z" }
+```
+
+> Duplicate exports — --overwrite=yes was building the filename stem from date + short id + title, so a changed title created a second file. Writer.removeStaleStems now matches files by the short hash of the session id and deletes older files for that id. Verified: the zcode [GOVERNMENT_ID_1] and kilo 2ebde053 pairs each collapsed from 2 files to 1.
+
+check for other lingering duplicates across all our exports
+
+---
+
+# response: Batch 2 harness re-scanning and binary fix
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274fc10ab001qv5tYu93dwLii5", "time": "2026-12-14T14:36:46.133Z" }
+```
+
+Batch 2 is still on typingmind. Once it finishes I'll re-run the nine affected harnesses with the fixed binary and titles, then re-scan to confirm all 140 duplicates are gone.
+
+---
+
+# prompt: Cache title generations in state.json
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274fcbf580013eL21jV0O0Tx9t", "time": "2026-12-14T14:37:30.958Z" }
+```
+
+just do a full sweep, the reason it takes so long is title generations, and that will be cached, so it will be quicker
+
+also as state.json is going harness by harness, have its current harness and harness queue reflected in state.json otherwise eta is misleading
