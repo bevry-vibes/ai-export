@@ -58,6 +58,8 @@ pub const Options = struct {
     include_summaries: bool = true,
     /// Include intermediate progress turns and error messages as entries.
     include_updates: bool = false,
+    /// Include harness-injected context envelopes as `# context` entries.
+    include_contexts: bool = false,
     /// Include user prompt entries.
     include_prompts: bool = true,
     /// Include assistant response entries.
@@ -199,6 +201,7 @@ fn appendGlobalAttachments(a: std.mem.Allocator, out: *std.ArrayList(u8), links:
 pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message, message_index: usize, options: Options) !?[]u8 {
     if (isPruned(options, session, message)) return null;
     if (message.update and !options.include_updates) return null;
+    if (message.context and !options.include_contexts) return null;
     if (!message.update and std.mem.eql(u8, message.role, "user") and !options.include_prompts) return null;
     if (!message.update and std.mem.eql(u8, message.role, "assistant") and !options.include_responses) return null;
     var out: std.ArrayList(u8) = .empty;
@@ -214,6 +217,13 @@ pub fn entryText(a: std.mem.Allocator, session: Session, message: model.Message,
         const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
         try appendHeading(a, &out, "summary", title);
         try appendMetadata(a, &out, "agent", agent orelse "unknown", session, message, options.include_time);
+        try appendBody(a, &out, body);
+        try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
+    } else if (message.context) {
+        const body = try filteredBody(options, message.content);
+        const title = if (options.title) |filter| try filter.apply(session.harness, session.id, message.id, body) else null;
+        try appendHeading(a, &out, "context", title);
+        try appendMetadata(a, &out, "harness", session.harness, session, message, options.include_time);
         try appendBody(a, &out, body);
         try appendMessageAttachments(a, &out, options.attachments, @intCast(message_index));
     } else if (std.mem.eql(u8, message.role, "user")) {
@@ -308,6 +318,7 @@ pub fn sessionHash(a: std.mem.Allocator, session: Session) ![]const u8 {
         hashField(&h, message.model);
         hashField(&h, message.content);
         hashField(&h, if (message.update) "1" else "0");
+        hashField(&h, if (message.context) "1" else "0");
     }
     for (session.attachments) |attachment| {
         hashField(&h, attachment.title);
@@ -336,6 +347,7 @@ pub const Writer = struct {
     agent: ?AgentResolver = null,
     title: ?TitleFilter = null,
     include_updates: bool = false,
+    include_contexts: bool = false,
     include_prompts: bool = true,
     include_responses: bool = true,
     written: usize = 0,
@@ -436,7 +448,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .include_prompts = self.include_prompts, .include_responses = self.include_responses, .include_time = true, .attachments = links });
+        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .include_contexts = self.include_contexts, .include_prompts = self.include_prompts, .include_responses = self.include_responses, .include_time = true, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {

@@ -117,9 +117,33 @@ fn isUpdateValue(value: std.json.Value, depth: u8) bool {
     return false;
 }
 
-/// Cline wraps user prompts in a user_input tag with a mode attribute and injects
-/// UI notices as mode_notice tags. Neither is part of what the user said.
-fn cleanUserText(a: std.mem.Allocator, text: []const u8) ![]const u8 {
+fn stripBlocks(a: std.mem.Allocator, text: []const u8, open: []const u8, close: []const u8) ![]const u8 {
+    if (std.mem.indexOf(u8, text, open) == null) return a.dupe(u8, text);
+    var out: std.ArrayList(u8) = .empty;
+    var rest = text;
+    while (std.mem.indexOf(u8, rest, open)) |start| {
+        const head = std.mem.trimEnd(u8, rest[0..start], " \t\r\n");
+        if (head.len > 0) {
+            if (out.items.len > 0) try out.append(a, '\n');
+            try out.appendSlice(a, head);
+        }
+        const after = rest[start + open.len ..];
+        const end = std.mem.indexOf(u8, after, close) orelse {
+            rest = "";
+            break;
+        };
+        rest = std.mem.trimStart(u8, after[end + close.len ..], " \t\r\n");
+    }
+    if (rest.len > 0) {
+        if (out.items.len > 0) try out.append(a, '\n');
+        try out.appendSlice(a, rest);
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// Harnesses wrap human text in UI envelopes: Cline's user_input, Freehand's
+/// context, Kilo's mode_notice and system-reminder. None of it is user content.
+pub fn cleanUserText(a: std.mem.Allocator, text: []const u8) ![]const u8 {
     var body = std.mem.trim(u8, text, " \t\r\n");
     const close_input = "</user_input>";
     if (std.mem.startsWith(u8, body, "<user_input")) {
@@ -129,36 +153,15 @@ fn cleanUserText(a: std.mem.Allocator, text: []const u8) ![]const u8 {
             }
         }
     }
-    // Freehand (and archived harnesses) inject a context envelope before the human prompt.
     const close_context = "</context>";
     if (std.mem.startsWith(u8, body, "<context>")) {
         if (std.mem.indexOf(u8, body, close_context)) |close| {
             body = std.mem.trim(u8, body[close + close_context.len ..], " \t\r\n");
         }
     }
-    const open_notice = "<mode_notice>";
-    const close_notice = "</mode_notice>";
-    if (std.mem.indexOf(u8, body, open_notice) == null) return a.dupe(u8, body);
-    var out: std.ArrayList(u8) = .empty;
-    var rest = body;
-    while (std.mem.indexOf(u8, rest, open_notice)) |start| {
-        const head = std.mem.trimEnd(u8, rest[0..start], " \t\r\n");
-        if (head.len > 0) {
-            if (out.items.len > 0) try out.append(a, '\n');
-            try out.appendSlice(a, head);
-        }
-        const after = rest[start + open_notice.len ..];
-        const close = std.mem.indexOf(u8, after, close_notice) orelse {
-            rest = "";
-            break;
-        };
-        rest = std.mem.trimStart(u8, after[close + close_notice.len ..], " \t\r\n");
-    }
-    if (rest.len > 0) {
-        if (out.items.len > 0) try out.append(a, '\n');
-        try out.appendSlice(a, rest);
-    }
-    return out.toOwnedSlice(a);
+    body = try stripBlocks(a, body, "<mode_notice>", "</mode_notice>");
+    body = try stripBlocks(a, body, "<system-reminder>", "</system-reminder>");
+    return a.dupe(u8, body);
 }
 
 fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const u8, body: std.json.Value, time: []const u8, meta: std.json.ObjectMap, update: bool) !void {
@@ -166,6 +169,8 @@ fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const 
     if (text.len == 0) return;
     if (std.mem.eql(u8, role, "user")) text = try cleanUserText(a, text);
     if (text.len == 0) return;
+    const is_context = std.mem.eql(u8, role, "user") and
+        (std.mem.indexOf(u8, text, "<environment_context>") != null or std.mem.indexOf(u8, text, "<INSTRUCTIONS>") != null);
     var model_name = modelOf(meta);
     var provider = providerOf(meta);
     if (model_name.len == 0 or provider.len == 0) {
@@ -184,6 +189,7 @@ fn addMessage(a: std.mem.Allocator, out: *std.ArrayList(Message), role: []const 
         .provider = provider,
         .model = model_name,
         .update = update,
+        .context = is_context,
     });
 }
 

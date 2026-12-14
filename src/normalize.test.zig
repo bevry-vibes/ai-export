@@ -315,3 +315,21 @@ test "collectMessages marks tool turns and errors as updates and strips Cline wr
     try testing.expectEqual(false, messages.items[2].update);
     try testing.expectEqual(true, messages.items[3].update);
 }
+
+test "normalize strips system reminders and marks injected context" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try parse(a,
+        \\{"messages":[
+        \\  {"role":"user","content":"Okay, let's do it.\n<system-reminder>The active agent has changed.</system-reminder>"},
+        \\  {"role":"user","content":"# AGENTS.md instructions\n<INSTRUCTIONS>...</INSTRUCTIONS>\n<environment_context><cwd>/tmp</cwd></environment_context>"}
+        \\]}
+    );
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 2), messages.items.len);
+    try testing.expectEqualStrings("Okay, let's do it.", messages.items[0].content);
+    try testing.expectEqual(false, messages.items[0].context);
+    try testing.expectEqual(true, messages.items[1].context);
+}

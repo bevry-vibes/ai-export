@@ -609,7 +609,7 @@ fn resolvePruneTarget(a: std.mem.Allocator, io: std.Io, env: *const std.process.
     return found orelse error.MessageNotFound;
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool, dry_run: bool, include_prompts: bool, include_responses: bool, include_updates: bool) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, titles: bool, dry_run: bool, include_prompts: bool, include_responses: bool, include_updates: bool, include_contexts: bool) !Outcome {
     var path: []const u8 = "";
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList(MessageArg) = .empty;
@@ -954,6 +954,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             var options = render.Options{
                 .include_summaries = true,
                 .include_updates = include_updates,
+                .include_contexts = include_contexts,
                 .include_prompts = include_prompts,
                 .include_responses = include_responses,
                 .include_time = true,

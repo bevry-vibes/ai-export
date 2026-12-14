@@ -20,6 +20,8 @@ pub const Message = struct {
     model: []const u8 = "",
     /// Intermediate progress turn, tool-only turn, or error rather than a proper answer.
     update: bool = false,
+    /// Harness-injected context envelope rather than something the user said.
+    context: bool = false,
 };
 
 pub const ModelPair = struct {

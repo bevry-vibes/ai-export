@@ -820,7 +820,7 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                                 .id = model.nestedString(mo, "id") orelse "",
                                 .kind = if (summary) .summary else .text,
                                 .role = role,
-                                .content = content.string,
+                                .content = if (std.mem.eql(u8, role, "user")) try normalize.cleanUserText(a, content.string) else content.string,
                                 .time = time,
                                 .provider = model.nestedString(mo, "provider") orelse "",
                                 .model = model.nestedString(mo, "model") orelse "",

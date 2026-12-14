@@ -461,6 +461,7 @@ fn mainInner(init: std.process.Init) !u8 {
     var include_noise = false;
     var include_temporary = false;
     var include_updates = false;
+    var include_contexts = false;
     var include_prompts = true;
     var include_responses = true;
     var overwrite: render.OverwriteMode = .changed;
@@ -508,6 +509,12 @@ fn mainInner(init: std.process.Init) !u8 {
         } else if (std.mem.eql(u8, arg, "--no-updates")) {
             include_updates = false;
             filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--contexts")) {
+            include_contexts = true;
+            filter_flags_seen = true;
+        } else if (std.mem.eql(u8, arg, "--no-contexts")) {
+            include_contexts = false;
+            filter_flags_seen = true;
         } else if (std.mem.eql(u8, arg, "--responses")) {
             include_responses = true;
             filter_flags_seen = true;
@@ -535,7 +542,7 @@ fn mainInner(init: std.process.Init) !u8 {
         }
     }
     if (only_filter_seen and filter_flags_seen) {
-        writeOut(io, try help.withError(a, "--only cannot be used with --[no-]updates, --[no-]responses, or --[no-]prompts"));
+        writeOut(io, try help.withError(a, "--only cannot be used with --[no-]updates, --[no-]contexts, --[no-]responses, or --[no-]prompts"));
         return 2;
     }
     switch (only_filter) {
@@ -554,6 +561,11 @@ fn mainInner(init: std.process.Init) !u8 {
             include_responses = false;
             include_updates = true;
         },
+        .contexts => {
+            include_prompts = false;
+            include_responses = false;
+            include_contexts = true;
+        },
         .all => {},
     }
     const argv = action_args.items;
@@ -571,7 +583,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles, dry_run, include_prompts, include_responses, include_updates);
+        const outcome = try companion_mod.run(a, io, home, env, argv[1..], titles, dry_run, include_prompts, include_responses, include_updates, include_contexts);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -580,7 +592,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try inspect_mod.run(a, io, home, env, argv[1..], include_prompts, include_responses, include_updates);
+        const outcome = try inspect_mod.run(a, io, home, env, argv[1..], include_prompts, include_responses, include_updates, include_contexts);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -589,7 +601,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try view_mod.run(a, io, home, env, argv[1..], titles, include_prompts, include_responses, include_updates);
+        const outcome = try view_mod.run(a, io, home, env, argv[1..], titles, include_prompts, include_responses, include_updates, include_contexts);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;
@@ -837,6 +849,7 @@ fn mainInner(init: std.process.Init) !u8 {
         w.include_prompts = include_prompts;
         w.include_responses = include_responses;
         w.include_updates = include_updates;
+        w.include_contexts = include_contexts;
     }
     progress.phase = "writing";
     progress.total = sessions.items.len;

@@ -194,7 +194,7 @@ fn writeRecord(a: std.mem.Allocator, out: *std.ArrayList(u8), harness: []const u
     try out.appendSlice(a, "}\n");
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, include_prompts: bool, include_responses: bool, include_updates: bool) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, include_prompts: bool, include_responses: bool, include_updates: bool, include_contexts: bool) !Outcome {
     var session_args: std.ArrayList([]const u8) = .empty;
     var message_args: std.ArrayList([]const u8) = .empty;
     var only_raw = false;
@@ -303,7 +303,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             };
             for (session.messages) |message| {
                 if (message.kind == .summary) continue;
-                if (!view.messageAllowed(include_prompts, include_responses, include_updates, message)) continue;
+                if (!view.messageAllowed(include_prompts, include_responses, include_updates, include_contexts, message)) continue;
                 writeMessage(a, io, env, &out, db, session, message, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
                     error.MessageNotFound => return fail(a, "message not found in the raw store: {s}\n", .{message.id}),
@@ -317,7 +317,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             const session = loaded.sessions.items[choice.session];
             const message = session.messages[choice.message];
             if (message.kind == .summary) continue;
-            if (!view.messageAllowed(include_prompts, include_responses, include_updates, message)) continue;
+            if (!view.messageAllowed(include_prompts, include_responses, include_updates, include_contexts, message)) continue;
             if (session_args.items.len > 0) {
                 writeSession(a, io, env, &out, &session_records, db, session, only_raw) catch |err| switch (err) {
                     error.UnsupportedHarness => return fail(a, "raw inspection is not supported for {s}\n", .{session.harness}),
