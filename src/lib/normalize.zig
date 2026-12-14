@@ -26,6 +26,22 @@ fn appendText(a: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !
     try out.appendSlice(a, text);
 }
 
+/// Harnesses such as Cline store tool results as `role: "user"` messages whose `content`
+/// array mixes text blocks with tool/thinking blocks. Those are not conversation text: skip
+/// them by block type so raw tool payloads and reasoning never reach transcripts or companions.
+fn isNonTextBlock(obj: std.json.ObjectMap) bool {
+    const kind = model.jstr(obj, "type") orelse return false;
+    const non_text = [_][]const u8{
+        "tool_result", "tool_use", "tool_call", "tool_calls",
+        "thinking", "redacted_thinking", "reasoning",
+        "image", "image_url", "audio", "file", "document",
+    };
+    for (non_text) |name| {
+        if (std.mem.eql(u8, kind, name)) return true;
+    }
+    return false;
+}
+
 /// Flatten a message body (string, block array, or nested object) into plain text.
 pub fn contentText(a: std.mem.Allocator, value: std.json.Value, depth: u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -39,6 +55,7 @@ pub fn contentText(a: std.mem.Allocator, value: std.json.Value, depth: u8) ![]u8
             }
         },
         .object => |obj| {
+            if (isNonTextBlock(obj)) return out.toOwnedSlice(a);
             const keys = [_][]const u8{ "text", "content", "message", "parts", "value" };
             for (keys) |key| {
                 if (obj.get(key)) |item| {

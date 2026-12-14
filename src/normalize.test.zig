@@ -270,3 +270,26 @@ test "freehand items envelope folds user and assistant, skips tool results" {
     try testing.expectEqualStrings("assistant", messages.items[1].role);
     try testing.expectEqualStrings("hi", messages.items[1].content);
 }
+
+test "collectMessages skips Cline tool results and thinking blocks" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Cline stores tool results as role=user messages: string content (editor) and
+    // array content (run_commands) must both be skipped, along with thinking/tool_use.
+    const value = try parse(a,
+        \\{"messages":[
+        \\  {"role":"user","content":[{"type":"text","text":"hello"}]},
+        \\  {"role":"user","content":[{"type":"tool_result","name":"editor","content":"{\"query\":\"edit:x\",\"result\":\"done\",\"success\":true}"}]},
+        \\  {"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"hi"},{"type":"tool_use","name":"editor","input":{}}]},
+        \\  {"role":"user","content":[{"type":"tool_result","name":"run_commands","content":[{"query":"ls","result":"f","success":true}]}]}
+        \\]}
+    );
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 2), messages.items.len);
+    try testing.expectEqualStrings("user", messages.items[0].role);
+    try testing.expectEqualStrings("hello", messages.items[0].content);
+    try testing.expectEqualStrings("assistant", messages.items[1].role);
+    try testing.expectEqualStrings("hi", messages.items[1].content);
+}
