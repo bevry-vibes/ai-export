@@ -310,7 +310,7 @@ test "writer skips unchanged sessions unless overwrite is yes" {
     try testing.expectEqual(@as(usize, 0), fourth.skipped);
 }
 
-test "writer clears only the harnesses in scope with overwrite" {
+test "writer overwrite keeps unrelated files" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -340,8 +340,8 @@ test "writer clears only the harnesses in scope with overwrite" {
     var writer = try render.Writer.init(a, io, output, .yes, "", &harnesses, null, false);
     _ = &writer;
 
-    try testing.expect(!try existsAt(io, output, "opencode/stale.md"));
-    try testing.expect(!try existsAt(io, output, "duplicates/opencode/stale.md"));
+    try testing.expect(try existsAt(io, output, "opencode/stale.md"));
+    try testing.expect(try existsAt(io, output, "duplicates/opencode/stale.md"));
     try testing.expect(try existsAt(io, output, "chatgpt/keep.md"));
     try testing.expect(try existsAt(io, output, "duplicates/chatgpt/keep.md"));
     try testing.expect(try existsAt(io, output, "archives/source.json"));

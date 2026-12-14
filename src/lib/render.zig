@@ -286,6 +286,8 @@ fn hashInt(h: *std.hash.Wyhash, value: i64) void {
 /// It deliberately excludes the output path and attachment output_path.
 pub fn sessionHash(a: std.mem.Allocator, session: Session) ![]const u8 {
     var h = std.hash.Wyhash.init(0);
+    // Format marker: companion-style headings and metadata invalidate older transcripts.
+    h.update("ai-export/4");
     hashField(&h, session.id);
     hashField(&h, session.harness);
     hashField(&h, session.title);
@@ -346,7 +348,7 @@ pub const Writer = struct {
         const purging = mode == .purge;
         const effective: OverwriteMode = if (purging) .yes else mode;
         var self = Writer{ .allocator = a, .io = io, .output = output, .agent = agent, .include_updates = include_updates, .mode = effective };
-        try self.clean(purging, effective, only, harnesses);
+        try self.clean(purging, only, harnesses);
         return self;
     }
 
@@ -383,12 +385,11 @@ pub const Writer = struct {
         }
     }
 
-    /// Every run regenerates the harness directories it writes: wipe them first
-    /// so stale files (including Finder-style numbered copies) cannot survive a
-    /// rename, and clear the generated root files that are about to be rewritten.
-    /// `--overwrite=purge` extends this to every generated directory and root file, but
-    /// only for the selected harness when `--harness` narrows the run.
-    fn clean(self: *Writer, purge: bool, mode: OverwriteMode, only: []const u8, harnesses: []const []const u8) !void {
+    /// Only `--overwrite=purge` wipes generated directories; `--overwrite=yes`
+    /// replaces session files in place and leaves unrelated files alone. Purge
+    /// covers every generated directory and root file, but only the selected
+    /// harness when `--harness` narrows the run.
+    fn clean(self: *Writer, purge: bool, only: []const u8, harnesses: []const []const u8) !void {
         var dir = std.Io.Dir.cwd().openDir(self.io, self.output, .{ .iterate = true }) catch return;
         defer dir.close(self.io);
         var it = dir.iterate();
@@ -409,10 +410,10 @@ pub const Writer = struct {
                     if (std.mem.eql(u8, entry.name, "duplicates")) {
                         if (purge and only.len == 0) {
                             std.Io.Dir.cwd().deleteTree(self.io, path) catch {};
-                        } else if (purge or mode == .yes) {
+                        } else if (purge) {
                             self.cleanDuplicates(path, only, harnesses);
                         }
-                    } else if ((purge and only.len == 0) or ((purge or mode == .yes) and inScope(entry.name, only, harnesses))) {
+                    } else if (purge and (only.len == 0 or inScope(entry.name, only, harnesses))) {
                         std.Io.Dir.cwd().deleteTree(self.io, path) catch {};
                     }
                 },
@@ -435,7 +436,7 @@ pub const Writer = struct {
     }
 
     fn markdown(self: *Writer, session: Session, links: []const AttachmentLink) ![]u8 {
-        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .include_prompts = self.include_prompts, .include_responses = self.include_responses, .attachments = links });
+        return transcript(self.allocator, session, .{ .agent = self.agent, .title = self.title, .include_updates = self.include_updates, .include_prompts = self.include_prompts, .include_responses = self.include_responses, .include_time = true, .attachments = links });
     }
 
     fn put(a: std.mem.Allocator, obj: *std.json.ObjectMap, key: []const u8, value: []const u8) !void {
