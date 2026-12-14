@@ -3,60 +3,56 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **planned** — no export files or code have been changed yet. This is the work order for the next batch.
+Status: **in progress** — the CLI/renderer refactors are complete and committed; the actual `~/AI` regenerate has not been run yet. Remaining work is condensed under "Still to do".
 
 ## The directive
 
-Regenerate the existing `~/AI` exports: do **not** purge; generate any new sessions and replace existing sessions with `--overwrite`. The resulting `.md` files must use the new companion-style format — titles generated automatically, entry headings and metadata matching plan companions — and `--no-titles` must move from the companion action into global `OPTIONS`. More harnesses are installed now, so every installed store must be handled.
+Regenerate the existing `~/AI` exports: do **not** purge; generate any new sessions and replace existing sessions with `--overwrite`. The resulting `.md` files must use the new companion-style format — titles generated automatically, entry headings and metadata matching plan companions — and every installed harness must be handled.
 
 ## Current state (observed)
 
-- `~/AI` has 17 generated harness directories and roughly 1,000 `.md` files (claude 186, chatgpt 145, kagi 149, crush 118, cline 110, typingmind 91, zcode 67, anythingllm/kilo 59 each, reasonix 38, goose 30, opencode 25, pi 15, qwen 10, copilot 2, codewhale 1, codex 1). `archives/`, `cache/` and `duplicates/` hold source/catalogue data.
-- Sample exported `.md` uses the old format: bare `# prompt` / `# response` headings and metadata without `time`. Companions now use `# prompt: <title>` / `# response: <title>` / `# update: <title>` with `time` in the JSON block and updates filtered by default.
-- `--no-titles` is currently parsed only in `companion`; `archive` has a different `--no-title-generation` that skips `fm respond` **session-title** summaries. Entry titles are not generated for archives: `render.Writer.markdown` calls `render.transcript` with `.{ .agent, .attachments }` only — no `TitleFilter` and no `include_time`.
-- Installed stores on this host: opencode, kilo, zcode, cline, crush, goose, copilot, anythingllm, hermes, freehand, codex, claude, pi, qwen, reasonix, dsh, plus Kagi. `~/AI` has no directories yet for hermes, freehand or dsh — those are the new sessions the regenerate should add. `autoclaw` is supported in code but its store is not present here.
-- `Writer.clean` currently deletes an entire in-scope harness directory when `--overwrite=yes`, then regenerates from discovered sessions. That is effectively a purge of that harness and could drop `.md` files whose sessions are no longer discovered (archived, deleted, or from an external archive not imported this run).
+- `~/AI` has 17 generated harness directories and roughly 1,000 `.md` files (claude 186, chatgpt 145, kagi 149, crush 118, cline 110, typingmind 91, zcode 67, anythingllm/kilo 59 each, reasonix 38, goose 30, opencode 25, pi 15, qwen 10, copilot 2, codewhale 1, codex 1). `archives/`, `cache/` and `duplicates/` hold source/catalogue data; hermes, freehand and dsh have no export directories yet.
+- Sample exported `.md` still uses the old format: bare `# prompt` / `# response` headings and metadata without `time`. Companions use `# prompt: <title>` / `# response: <title>` / `# update: <title>` with `time` in the JSON block.
+- Installed stores on this host: opencode, kilo, zcode, cline, crush, goose, copilot, anythingllm, hermes, freehand, codex, claude, pi, qwen, reasonix, dsh, plus Kagi. `autoclaw` is supported in code but its store is absent.
+- `Writer.clean` still deletes an entire in-scope harness directory when `--overwrite=yes`, then regenerates from discovered sessions — effectively a purge of that harness, which can drop files whose sessions are no longer discovered.
 
-## Work
+## Work completed
 
-### 1. Global `--no-titles`
+- **Companion-style entries and update filtering** (`9638052`, `0dd4370`): tool-result blocks are skipped; assistant turns carrying tool calls/results or errors are marked `update` across JSON and SQLite stores; updates are dropped by default and rendered as `# update` when kept.
+- **One global title flag** (`c2ea0ca`, `2c8af02`): `--[no-]titles` replaces `view --title`, `companion --no-titles` and `archive --no-title-generation`. `fm respond`, `--title-budget` and `.title-cache.tsv` are gone; Desert Ant Title generates both session titles and archive entry headings, enabled only when the provider resolves.
+- **Simplified modes and filters** (`9d211c5`, `b2f26b5`, `6b58bb1`, `b6ef869`, `e3d5230`): `--purge` folded into `--overwrite=purge`; `--[no-]archives` is opt-out; `--only=update[s]` replaces `--only-prompts`; `--[no-]updates`, `--[no-]responses`, `--[no-]prompts`, `--[no-]temporary`, `--[no-]noise` and `--[no-]raw` are consistent opt-in/opt-out flags; `--only=` and `--[no-]dry | --dry-run` are global and mutually exclusive with the boolean entry filters.
+- **Verified**: full test suite and build pass; global help shows all new options; `--only=updates` yields 90 update entries in the Cline session; sampled `archive` output has titled entry headings and 1 session title with titles, none with `--no-titles`.
 
-Move the flag from the companion action into the shared `OPTIONS` block in `help.zig`, parse it in `main.zig` for `archive` and in `view.zig` / `companion.zig` for those actions, and have each pass it to `render.Options`. Keep `--no-title-generation` for `fm respond` session titles but document the distinction: `--no-titles` disables per-entry Desert Ant titles in the `.md`, `--no-title-generation` disables generic session-title rewriting.
+## Still to do
 
-### 2. Archive entries match companion style
+### 1. `time` in archive metadata
 
-Give `render.Writer` a `TitleFilter` (using the same `title.Generator.apply` or cached cache as companions), set `include_time = true`, and reuse `render.entryText` so archive `.md` files get:
+`render.Writer.markdown` now passes the title filter but not `include_time = true`, so exported `.md` metadata still omits `time`. Add it and fold it into `sessionHash` so `--overwrite=changed` detects format changes.
 
-- `# prompt: <title>` / `# response: <title>` / `# update: <title>` headings,
-- `time` in the metadata JSON block,
-- the same default exclusion of progress updates.
+### 2. Replace, do not purge
 
-Include generated titles and `time` in `sessionHash` so `--overwrite=changed` detects format changes too. Generate titles once per message via the existing cache rather than re-running Desert Ant Title for every harness.
+Constrain `Writer.clean` so `--overwrite=yes` replaces files for discovered sessions without deleting the whole harness directory. Stale files for sessions no longer discovered should survive unless `--overwrite=purge` is explicit. Preserve `archives/`, `cache/`, `duplicates/`, and the external-archive harness directories (`chatgpt`, `typingmind`) when `--no-archives` is passed.
 
-### 3. Replace, do not purge
+### 3. Cover every installed harness
 
-Constrain `Writer.clean` so `--overwrite=yes` replaces files for discovered sessions without deleting the whole harness directory. Stale files from sessions no longer discovered should survive unless `--purge` is explicitly passed. Preserve `archives/`, `cache/`, `duplicates/`, and the external-archive harness directories (`chatgpt`, `typingmind`) when `--import-archives` is not used.
+Verify each reader end to end with `ai-export view --json --harness=<id>` and a dry-run archive, especially hermes, freehand and dsh (including zstd transcripts), so the first regenerate creates their `~/AI` directories. Confirm Kagi still works without leaking `KAGI_SESSION`.
 
-### 4. Cover every installed harness
+### 4. Run the regenerate
 
-Inventory the stores above and verify each reader end to end with `ai-export view --json --harness=<id>` and a dry-run archive. Add or fix store rows/tests for hermes, freehand and dsh (including dsh's zstd transcripts) so the first regenerate actually creates their `~/AI` directories. Confirm Kagi still works without leaking `KAGI_SESSION`.
-
-### 5. Run the regenerate
-
-After code and tests are green:
+After the above are green:
 
 ```sh
 ./scripts/zig build
 ./scripts/zig build test
-ai-export archive --dry-run                       # confirm discovery and counts
-ai-export archive --overwrite=yes                 # no --purge, no --import-archives
+ai-export archive --dry-run --no-archives       # confirm discovery and counts
+ai-export archive --overwrite=yes --no-archives # no --overwrite=purge
 ```
 
 Verify: no harness directory was purged; new hermes/freehand/dsh files exist; sampled `.md` files have titled headings and `time`; update entries are absent; JSON `content_hash` values refreshed; `state.json` counts increase only by new sessions.
 
 ## Risks / follow-ups
 
-- Title generation for ~1,000 sessions may be slow and uses on-device Desert Ant; run with the cache warm and check availability first. If the provider is missing, fail loudly rather than writing untitled files by accident.
+- Title generation for ~1,000 sessions uses on-device Desert Ant Title with no on-disk cache; run with the provider available and budget for a slow first pass.
 - `--overwrite=yes` regenerates attachments too; confirm no attachment loss in sampled harnesses.
-- Existing external archives (`chatgpt`, `typingmind`) remain untouched unless `--import-archives` is passed.
+- External archives (`chatgpt`, `typingmind`) are imported by default now; use `--no-archives` for a live-store-only run.
 - `~/AI` is outside the repository; export files are not committed, only the code and this plan.

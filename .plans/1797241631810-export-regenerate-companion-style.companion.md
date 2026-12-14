@@ -33,6 +33,16 @@ let me review the companion before your amend
 
 ---
 
+# prompt: Reviewing the companion before amendment
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_273c131e9001QLEmJx1QEdLmaU", "time": "2026-12-14T08:53:16.017Z" }
+```
+
+let me review the companion before your amend
+
+---
+
 # response: Code fix in `ai-export` and title regeneration
 
 ``` json
@@ -179,3 +189,377 @@ The plan records the root cause, the structural fix across JSON/SQLite stores, `
 okay, new plan for a new batch of work, that is likewise - regen our existing ~/AI` exports, do not purge, just gen new sessions and update (by replacement, so by `--overwrite`) existing sessions - their .md files should be with our new format, include auto-gen titles in the exports - the .md should match the companion style. So have `--no-titles` move to OPTIONS:
 
 there should be more or new harnsses installed now, so make sure you can handle them
+
+---
+
+# response: Plan for companion-style AI exports
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_273f3add0001i2jBhyMSPqf7mt", "time": "2026-12-14T09:47:59.318Z" }
+```
+
+Plan written and committed — no code or export files were changed yet.
+
+**`.plans/1797241631810-export-regenerate-companion-style.md`** + its `ai-export`-generated companion, committed as `2c6acfa docs(plans): plan companion-style AI exports` (unsigned, fresh co-author trailer, clean tree).
+
+The plan covers:
+
+- Moving `--no-titles` into global `OPTIONS`, distinct from `--no-title-generation` (which controls `fm respond` session titles).
+- Giving archive entries Desert Ant titles and `time` so `.md` output matches companions (`# prompt: <title>`, `# response: <title>`, `# update: <title>`), with generated titles folded into `content_hash`.
+- A key risk found during investigation: `--overwrite=yes` currently **wipes whole harness directories** in `Writer.clean`, which would act like a purge and drop files for sessions no longer discovered. The plan constrains it to replacement so unrelated files and the external-archive dirs (`chatgpt`, `typingmind`) survive.
+- Covering newly installed stores — hermes, freehand and dsh are present but have no `~/AI` directories yet — with reader verification before the run.
+- The actual command sequence: `archive --dry-run`, then `archive --overwrite=yes` with no `--purge`/`--import-archives`, plus verification checks.
+
+Current `ai-export` history:
+
+```
+2c6acfa docs(plans): plan companion-style AI exports
+4a6bbc2 docs(plans): add progress-update filtering plan
+0dd4370 fix(transcript): drop progress updates from responses
+9638052 fix(normalize): skip tool and thinking blocks
+```
+
+Say the word when you want me to execute the plan.
+
+---
+
+# prompt: Global `--no-title` option
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_273f7f10f0014wRtkd3VJUqbmw", "time": "2026-12-14T09:52:38.689Z" }
+```
+
+Okay, `view --title`, `--no-titles`, and `--no-title-generation`, should all just become the global `--[no-]titles` which defaults to enabled if desert ant's title is available
+
+---
+
+# response: Flag consolidation and documentation updates
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274009a6e001jlRAWLzaOUFCcy", "time": "2026-12-14T10:02:06.364Z" }
+```
+
+Flag consolidation is implemented and verified (`--[no-]titles` in global help; `view` now titled by default, `--no-titles` untitled, old `--title`/`--no-title-generation` rejected). Docs are updated.
+
+The build/test + archive dry-run verification is still running in the background (a full `~/AI` scan takes a couple of minutes). I'll commit once it reports back.
+
+---
+
+# response: Refactoring `c2ea0ca` title flags
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274040f8b001JL2cvUIEPk76yK", "time": "2026-12-14T10:05:52.915Z" }
+```
+
+Committed as `c2ea0ca refactor(opts): unify title flags into global titles` — unsigned, fresh co-author trailer, tree clean.
+
+**What changed**
+
+- One global `--[no-]titles` replaces `view --title`, `companion --no-titles`, and `archive --no-title-generation`.
+- Default is on when Desert Ant Title resolves; `--no-titles` disables it everywhere.
+- `view` is now titled by default; old flags are rejected as usage errors.
+- Help and DESIGN/README updated.
+
+**Verified**
+
+- `build test` and `build` pass.
+- `view`: titled headings by default, bare headings with `--no-titles`, titled with `--titles`.
+- `archive --dry-run`: `titled: 175` by default and with `--titles`, `titled: 0` with `--no-titles`.
+
+Two things to flag:
+
+1. Archive **entry** titles are still not generated — the `175` is `fm respond` session-title rewrites only. `render.Writer` has no `TitleFilter` yet; that remains item 2 of the regenerate plan.
+2. The plan in `2c6acfa` still says to keep `--no-title-generation` distinct — superseded by this change. I left it untouched rather than rewriting history again; say the word if you want that line corrected.
+
+---
+
+# prompt: Desert Ant title generation and platform support
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740ad018001pHNvjmybjI4nyK", "time": "2026-12-14T10:13:15.439Z" }
+```
+
+is `fm respond` still a thing? we can drop it, as desert ant's title supports all our platforms
+
+to be clear, all the title generation should all be `--[no-]titles` and be by desert ant title, as from our spike we determined it was superior, and then later determined we can get it going on all platforms - by omitting the argument, it does titles iff desert ant title is installed, otherwise it does not do it
+
+---
+
+# response: Refactoring titles and metadata
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740cb85b001v6wON81pBk1G4X", "time": "2026-12-14T10:15:20.420Z" }
+```
+
+Committed as `2c8af02 refactor(titles): drop fm respond in favour of Desert Ant` — unsigned, fresh co-author trailer, clean tree.
+
+**What changed**
+
+- Removed `fm respond`, `--title-budget=`, and `.title-cache.tsv` entirely.
+- Desert Ant Title is now the sole title generator, used for both session titles and archive entry headings, all under global `--[no-]titles`.
+- Default is on only when Desert Ant Title resolves on the platform; `--no-titles` turns all title generation off.
+
+**Verified**
+
+- `build test` and `build` pass.
+- Sampled `archive` on `codewhale`: `# prompt: Updating fixtures/.evergreen-models.txt` with titles; bare `# prompt` with `--no-titles`; `titled: 1` session title vs `0`.
+- No `fm respond` or title-cache references remain in source or docs.
+
+```
+2c8af02 refactor(titles): drop fm respond in favour of Desert Ant
+c2ea0ca refactor(opts): unify title flags into global titles
+2c6acfa docs(plans): plan companion-style AI exports
+```
+
+One remaining gap from the regenerate plan: archive `.md` metadata still has no `time` field, so it isn't fully companion-style yet. Also `2c6acfa` still describes the old flag design — superseded by these two commits. Say the word if you want me to execute the plan or correct that text.
+
+---
+
+# prompt: Using `--purge` and `--overwrite`
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740c38e3001fEpsOTXgwlzRlZ", "time": "2026-12-14T10:15:29.312Z" }
+```
+
+Drop `--purge` and make it `--overwrite=purge`, no need for b/c compat or prior references - the only place there should be a reference to `--purge` is in the changelog/plan/commit message
+
+---
+
+# response: Refactoring `9d211c5 refactor(overwrite)`
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740e70e6001SropneoABY46ET", "time": "2026-12-14T10:17:13.197Z" }
+```
+
+Committed as `9d211c5 refactor(overwrite): fold purge into --overwrite=purge` — unsigned, fresh trailer, clean tree.
+
+- Removed the standalone `--purge` flag entirely (no alias or compatibility path).
+- `OverwriteMode` now has `purge`; `Writer.init` derives purge behavior from the mode, so session-title and entry rendering stay consistent.
+- Help and DESIGN.md now document `--overwrite[=changed|yes|no|purge]`.
+- No `--purge` references remain in source, help, README or DESIGN — only the plan files and this commit message mention it, as requested.
+
+Verified: `build test` and `build` pass; `--purge` is rejected; `--overwrite=purge --dry-run` works; invalid values still error.
+
+```
+9d211c5 refactor(overwrite): fold purge into --overwrite=purge
+2c8af02 refactor(titles): drop fm respond in favour of Desert Ant
+c2ea0ca refactor(opts): unify title flags into global titles
+```
+
+---
+
+# prompt: Changing `--import-archives` and `--include-noise`
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740f213e001bJ1AeT0Vu1s5zs", "time": "2026-12-14T10:17:58.357Z" }
+```
+
+Change `--import-archives` to `--[no-]archives` and make it opt-out. Move `--include-noise` to below `--include-temporary`
+
+---
+
+# response: `b2f26b5 refactor(opts)` changes and flags
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27410f1b5001a0a1FRkZhS9fMG", "time": "2026-12-14T10:19:57.247Z" }
+```
+
+Committed as `b2f26b5 refactor(opts): make archive imports opt-out` — unsigned, fresh trailer, clean tree.
+
+- `--import-archives` is gone with no alias; `--[no-]archives` replaces it and is **enabled by default**. `--no-archives` restricts the run to live harness stores.
+- `--include-noise` now sits directly below `--include-temporary` in both the help output and the parse order.
+- DESIGN.md updated; no `--import-archives` references remain in source or docs.
+
+Verified with `--harness=codewhale --dry-run`: default and `--archives` scan 1078 sessions, `--no-archives` scans 96; the old flag is rejected, build and tests pass.
+
+---
+
+# prompt: Using `--only-prompts` and `--only=update`
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2740fda74001nAqhcj1QsDYxfD", "time": "2026-12-14T10:20:04.467Z" }
+```
+
+Drop `--only-prompts`. Support `--only=update[s]`
+
+---
+
+# response: Waiting for verification results before committing
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27413dba3001L7kls1IPtMiaiZ", "time": "2026-12-14T10:23:08.203Z" }
+```
+
+Waiting on the verification result before committing.
+
+---
+
+# prompt: Options for opt-in settings
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274112642001vanrhI6thQUTuv", "time": "2026-12-14T10:23:16.881Z" }
+```
+
+Change `--[no-]include-updates` to just `--[no-]updates` make updates opt-in.
+
+Change `--include-temporary` to `--[no-]temporary` make temporary opt-in.
+
+Change `--include-noise` to just `--[no-]noise`, make noise opt-in.
+
+---
+
+# response: Verification of alias changes
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27416914d001FlWyMhAf9HwCFv", "time": "2026-12-14T10:26:05.782Z" }
+```
+
+The earlier `--only=update[s]` verification passed (90 update entries, prompts/responses intact, alias rejected). The current flag-rename verification is still running in the background; I'll commit both option changes together once it reports.
+
+---
+
+# prompt: Changing `--only-raw` to `--[no-]raw`
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2741207d9001M9EkyZcFFz30K9", "time": "2026-12-14T10:26:15.503Z" }
+```
+
+Change `--only-raw` to `--[no-]raw` and make raw opt-in.
+
+---
+
+# response: Refactoring options for filter flags
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27417a070001MI1yq6wnj7Ewt9", "time": "2026-12-14T10:27:15.222Z" }
+```
+
+Committed as `6b58bb1 refactor(opts): streamline filter flags` — unsigned, fresh trailer, clean tree.
+
+- Dropped `--only-prompts`; added `--only=update[s]`, which implies update inclusion.
+- Renamed, all opt-in:
+  - `--[no-]include-updates` → `--[no-]updates`
+  - `--include-temporary` → `--[no-]temporary`
+  - `--include-noise` → `--[no-]noise`
+  - `--only-raw` → `--[no-]raw`
+- Help and DESIGN/README updated; no old flag references remain.
+
+Verified: build and tests pass; all old flags are rejected; new positive and negative forms are accepted; `--only=updates` yields 90 update entries in the Cline session.
+
+```
+6b58bb1 refactor(opts): streamline filter flags
+b2f26b5 refactor(opts): make archive imports opt-out
+9d211c5 refactor(overwrite): fold purge into --overwrite=purge
+2c8af02 refactor(titles): drop fm respond in favour of Desert Ant
+```
+
+---
+
+# prompt: Syntax for `--overwrite` options
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274250c250016dsHeerl83AYHY", "time": "2026-12-14T10:41:54.753Z" }
+```
+
+there's an extra space here that shouldn't be there:
+
+```
+|  --[no-]overwrite
+```
+
+should be:
+
+```
+| --[no-]overwrite
+```
+
+All `--[no-]` options should be `If ...`, with the default/omitted line the first.
+
+---
+
+# prompt: Using the `--dry-run` flag
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2742585e4001bJlVtlg342MpCn", "time": "2026-12-14T10:42:30.271Z" }
+```
+
+Move `--dry-run` to OPTIONS: under `--[no-]dry | --dry-run`
+
+---
+
+# response: Refactoring options for dry and archive
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27427a571001FJXm5UeKOWx0Em", "time": "2026-12-14T10:44:45.052Z" }
+```
+
+Committed as `b6ef869 refactor(opts): make dry a global option` — unsigned, fresh trailer, clean tree.
+
+- Fixed the double space: `--overwrite[=changed|yes|no|purge] | --[no-]overwrite`.
+- Every `--[no-]` option now uses default-first `If …` description lines (verified across all 8 options).
+- `--dry-run` moved out of the companion/archive action sections into global `OPTIONS` as `--[no-]dry | --dry-run`; it applies to companion and archive, and the alias still works.
+- Docs updated to prefer `--dry` while noting the alias.
+
+Verified: build and tests pass; `companion --dry` and `--dry-run` print output without writing files; `--no-dry` is accepted.
+
+```
+b6ef869 refactor(opts): make dry a global option
+6b58bb1 refactor(opts): streamline filter flags
+b2f26b5 refactor(opts): make archive imports opt-out
+```
+
+---
+
+# prompt: Adding `--[no-]responses` and `--[no-]prompts`
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2742c4beb001LWrltp8c0lNfkZ", "time": "2026-12-14T10:49:49.831Z" }
+```
+
+Add a new `--[no-]responses`, and `--[no-]prompts` below `--[no-]updates`.
+
+Move `--only=` to OPTIONS: and have it below `--[no-]updates`.
+
+`--only=` is mutually exclusive with the `--[no-]<updates|responses|prompts>`. This should be noted under `--only`'s description, as the last line below it, with `    ! Cannot be used with <updates>, <responses>, <prompts>.`
+
+---
+
+# response: Global filters verification process
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27430d4e4001T9gWk6kZboujNb", "time": "2026-12-14T10:54:47.026Z" }
+```
+
+Build and tests pass; verification of the new global filters is running in the background. I'll commit once it reports.
+
+---
+
+# response: Refactoring `refactor` options
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_274319af1001p8WudtwufeaMfA", "time": "2026-12-14T10:55:37.721Z" }
+```
+
+Committed as `e3d5230 refactor(opts): make entry filters global` — unsigned, fresh trailer, clean tree.
+
+- Added global `--[no-]responses` and `--[no-]prompts` directly below `--[no-]updates`, both defaulting on.
+- Moved `--only=` into global OPTIONS below those three, with the exact note `! Cannot be used with <updates>, <responses>, <prompts>.` as its last line.
+- Mutual exclusion is enforced at parse time; the filters are threaded through companion, view, inspect and archive rendering.
+
+Verified: build and tests pass; the help block order is correct; `--only` combined with any boolean filter errors; `--only=updates` yields 90 updates; `--no-prompts` leaves only responses and `--no-responses` leaves only prompts.
+
+```
+e3d5230 refactor(opts): make entry filters global
+b6ef869 refactor(opts): make dry a global option
+6b58bb1 refactor(opts): streamline filter flags
+```
+
+---
+
+# prompt: Update plan with progress
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_27432f120001iM0faEgze6hLjE", "time": "2026-12-14T10:57:05.386Z" }
+```
+
+okay, sweet, update the plan with our progress
