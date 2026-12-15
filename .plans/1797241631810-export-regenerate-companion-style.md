@@ -3,7 +3,7 @@
 * Assisted-by: OpenCode · Hy4 Flash <opencode-opencodego-hy4flash@local>
 * Companion: [1797241631810-export-regenerate-companion-style.companion.md](1797241631810-export-regenerate-companion-style.companion.md)
 
-Status: **implemented** — all code work and the full `~/AI` regenerate are complete. The full pass exceeded the 2-hour tool cap twice, so it was resumed harness by harness using the `harness`/`harness_queue` fields in `state.json`.
+Status: **implemented and merged** — all code work and the full `~/AI` regenerate are complete. The full pass exceeded the 2-hour tool cap twice, so it was resumed harness by harness using the `harness`/`harness_queue` fields in `state.json`. Local work was merged with origin/main (`d81b7f8`), preserving the upstream session actions and the `2026.12.9-1` release.
 
 ## The directive
 
@@ -77,6 +77,10 @@ ai-export archive --overwrite=yes                # no --overwrite=purge; archive
 ```
 
 Verify: no harness directory was purged; new hermes/freehand/dsh files exist; sampled `.md` files have titled headings and `time`; update entries are absent; JSON `content_hash` values refreshed; `state.json` counts increase only by new sessions.
+
+## Integration
+
+`origin/main` had diverged with the session-archive/pin and session-listing/stdin features. The merge (`d81b7f8`) resolved conflicts in help, CLI dispatch and docs in favour of the global option model from this workstream while keeping the `session` action and its JSONL contract. Full test suite and build pass after the merge.
 
 ## Risks / follow-ups
 

@@ -908,3 +908,31 @@ Batch B1 is running (chatgpt → typingmind). Claude is the last harness after t
 ```
 
 Claude is the final harness now running. Once it completes I'll run the final duplicate scan and verify the wrapper/context changes in the exports.
+
+---
+
+# response: AI export cleanup and metadata updates
+
+``` json
+{ "agent": "opencode-opencodego-hy4flash", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_275e7a20e001m7hVVZcuq6F6m3", "time": "2026-12-14T18:54:04.311Z" }
+```
+
+The full sweep is complete and verified. Final results in `~/AI`:
+
+- **0 duplicated session ids** — down from 140; all stale title-variant files were removed by the session-id-based cleanup.
+- **0 `# context` entries by default** — Codex's injected envelope is available only with `--contexts`.
+- **0 injected wrapper tags in normal exports** — the only `.md` containing `<user_input>`, `<system-reminder>` or `<context>` is this workstream's own export, where those strings are quoted in the conversation.
+- Freehand's first prompt is now just the human text; sampled exports have titled headings and `time` in metadata.
+- New harness directories were created for hermes, freehand and dsh. `state.json` reported the active harness and remaining queue throughout the resumed batches, ending on claude with an empty queue.
+
+The plan is marked implemented and committed as `3ddf31a docs(plans): mark the export regenerate complete`. The `ai-export` working tree is clean.
+
+---
+
+# prompt: Update plan and companion release
+
+``` json
+{ "harness": "opencode", "session": "ses_d8c4382e3ffdnVLpVNyKcOSpDM", "message": "msg_2792e07720014NE6DjmB06VSnA", "time": "2026-12-15T10:09:49.466Z" }
+```
+
+update plan+companion, release
