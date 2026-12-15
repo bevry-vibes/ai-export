@@ -109,7 +109,7 @@ const opencode_messages =
 ;
 
 const kilo_sessions =
-    \\SELECT id, COALESCE(title,slug,'') AS title, time_created AS time, directory AS cwd, COALESCE(model,'') AS model FROM session WHERE time_archived IS NULL ORDER BY time_created DESC
+    \\SELECT id, COALESCE(title,slug,'') AS title, time_created AS time, directory AS cwd, COALESCE(model,'') AS model, COALESCE(time_archived,0) AS archived FROM session ORDER BY time_created DESC
     \\
 ;
 
@@ -145,9 +145,10 @@ const zcode_sessions =
     \\    WHERE m.session_id = session.id AND json_extract(m.data,'$.role') = 'assistant'
     \\    ORDER BY m.time_created, m.sequence
     \\    LIMIT 1
-    \\  ), '') AS model
+    \\  ), '') AS model,
+    \\  COALESCE(time_archived,0) AS archived
     \\FROM session
-    \\WHERE time_archived IS NULL AND time_deleted IS NULL
+    \\WHERE time_deleted IS NULL
     \\ORDER BY time_created DESC
     \\
 ;
@@ -369,10 +370,14 @@ pub const Stats = struct {
     temporary: usize = 0,
 };
 
-/// Narrow a collection to one session (for `ai-export session`). An empty id or cwd means "don't filter on it"; both empty collects everything.
+/// Narrow a collection to one session (for explicit session actions). An empty id or cwd means "don't filter on it"; both empty collects everything.
 pub const Select = struct {
     id: []const u8 = "",
     cwd: []const u8 = "",
+    /// Keep a selected session even when its transcript has no messages yet.
+    include_empty: bool = false,
+    /// Keep archived rows when the caller lists or inspects them explicitly.
+    include_archived: bool = false,
 };
 
 fn pathEql(a: std.mem.Allocator, left: []const u8, right: []const u8) bool {
@@ -785,8 +790,9 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                 const id = sqlId(a, obj) orelse continue;
                 const archived = (model.jint(obj, "archived") orelse 0) != 0;
                 const selecting_id = if (select) |sel| sel.id.len > 0 else false;
-                // Archived sessions stay out of discovery, but an explicit id must still find them so companions can hydrate.
-                if (archived and !selecting_id) continue;
+                const include_archived = if (select) |sel| sel.include_archived else false;
+                // Archived sessions stay out of discovery, but an explicit id or listing must still find them.
+                if (archived and !selecting_id and !include_archived) continue;
                 stats.scanned += 1;
                 const row_cwd = model.jstr(obj, "cwd") orelse "";
                 const session_cwd = if (row_cwd.len > 0 or !std.mem.eql(u8, spec.harness, "crush"))
@@ -830,8 +836,11 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                     }
                 }
                 if (messages.items.len == 0) {
-                    stats.skipped += 1;
-                    continue;
+                    const allow_empty = if (select) |sel| sel.include_empty else false;
+                    if (!allow_empty) {
+                        stats.skipped += 1;
+                        continue;
+                    }
                 }
                 const title = model.titleOf(obj);
                 const final_title = if (title.len > 0) title else try titleFromMessages(a, messages.items, id);
@@ -851,6 +860,7 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                     .provider = try a.dupe(u8, pair.provider),
                     .model = try a.dupe(u8, pair.model),
                     .cwd = try a.dupe(u8, session_cwd),
+                    .archived = archived,
                     .source_path = try std.fmt.allocPrint(a, "{s}#{s}", .{ db, id }),
                     .messages = try messages.toOwnedSlice(a),
                     .attachments = try attachments.toOwnedSlice(a),

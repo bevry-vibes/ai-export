@@ -14,7 +14,7 @@ pub const usage =
     \\
     \\USAGE:
     \\`ai-export <action> [...arguments] [...options]`
-    \\An action is required: `companion`, `view`, `inspect`, `archive`, or `noise`.
+    \\An action is required: `companion`, `view`, `inspect`, `archive`, `session`, or `noise`.
     \\
     \\OPTIONS:
     \\--help | -h | help
@@ -22,9 +22,9 @@ pub const usage =
     \\--version | -V | version
     \\    Print the `ai-export` version.
     \\--[no-]inherit
-    \\    If omitted or enabled, inherit the current session.
-    \\    If disabled, do not inherit the current session; useful for surgical and prune-only updates.
-    \\    ! Applies to companion, view, and inspect.
+    \\    If omitted or enabled, inherit the current session or harness.
+    \\    If disabled, do not inherit the current session or harness; useful for surgical and prune-only updates.
+    \\    ! Applies to companion, view, inspect, and session.
     \\--[no-]updates
     \\    If omitted or disabled, drop intermediate progress turns and error messages.
     \\    If enabled, include them as `# update` entries.
@@ -51,7 +51,7 @@ pub const usage =
     \\--[no-]dry | --dry-run
     \\    If omitted or disabled, write generated files.
     \\    If enabled, report without writing.
-    \\    ! Applies to companion and archive.
+    \\    ! Applies to all actions.
     \\
     \\ACTIONS:
     \\& companion <path> [...arguments]
@@ -74,6 +74,7 @@ pub const usage =
     \\        `changes` emits only `added` and `pruned` states.
     \\    --json --dry
     \\        Emit the JSONL representation without writing.
+
     \\
     \\& view [...arguments]
     \\    Print session transcripts, or selected messages, to STDOUT.
@@ -82,6 +83,7 @@ pub const usage =
     \\        ! Unless <inherit> is disabled, then messages from the detected current session are printed.
     \\    --message=...[[<harness-id>/]<session-id>/]<message-id>
     \\        Print this message.
+
     \\    --json
     \\        Emit JSONL instead of Markdown.
     \\    --redact
@@ -121,6 +123,17 @@ pub const usage =
     \\        If enabled or `yes`, regenerate every selected session.
     \\        If `purge`, delete every generated directory and report before writing, not only this run's.
     \\
+    \\& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]
+    \\    List, archive, unarchive, pin, unpin, or delete sessions.
+    \\    Outputs JSONL objects with only `harness` and `session`.
+    \\    ! `archive` and `unarchive` use the OpenCode API; `pin` and `unpin` use the OpenCode TUI state file; `delete` uses each harness API.
+    \\    --session=...[<harness-id>/]<session-id>
+    \\        Target this session. Repeatable; positional selectors are also accepted.
+    \\    --harness=<harness>
+    \\        Select every session in this harness when no selector or stdin is given.
+    \\    --stdin
+    \\        Read JSONL objects with `harness` and `session` fields.
+    \\
     \\& noise list [...output] [...harness] [...sources]
     \\    List `agent-detect` noise sessions in the selected sources.
     \\
@@ -133,7 +146,7 @@ pub const usage =
     \\
     \\HARNESS OPTIONS:
     \\--harness=<harness>
-    \\    Limit archive discovery, archive import, and Kagi to one harness.
+    \\    Limit archive discovery, archive import, Kagi, or a session action to one harness.
     \\
     \\NOISE SOURCE OPTIONS:
     \\--from-harness
@@ -159,6 +172,16 @@ pub const usage =
     \\    Archive every discovered harness session.
     \\`ai-export archive --harness=opencode`
     \\    Archive one harness.
+    \\`ai-export session unpinned --harness=opencode`
+    \\    List every unpinned OpenCode session as JSONL.
+    \\`ai-export session unpinned --harness=opencode | ai-export session archive --stdin`
+    \\    Archive every unpinned OpenCode session.
+    \\`ai-export session archive opencode/ses_...`
+    \\    Archive one OpenCode session.
+    \\`ai-export session pin --session=ses_...`
+    \\    Pin one session in the OpenCode TUI.
+    \\`ai-export session delete opencode/ses_...`
+    \\    Delete one session through the OpenCode CLI.
     \\`ai-export noise list`
     \\    Review noise in both sources.
     \\`ai-export noise delete --from-harness`

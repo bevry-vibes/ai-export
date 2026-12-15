@@ -95,6 +95,14 @@ pub fn configDir(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: 
     };
 }
 
+/// The XDG state root. OpenCode keeps its TUI pin store under `<state>/opencode/session.json`, and
+/// `packages/util/src/global-roots.ts` uses `XDG_STATE_HOME` or `~/.local/state` on every platform.
+pub fn stateDir(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: Os) !?[]const u8 {
+    if (envValue(env, "XDG_STATE_HOME")) |xdg| return try a.dupe(u8, xdg);
+    if (homeDir(env, os)) |home| return try nativeJoin(a, os, &.{ home, ".local/state" });
+    return null;
+}
+
 pub fn localAppDataDir(a: std.mem.Allocator, env: *const std.process.Environ.Map, os: Os) !?[]const u8 {
     return switch (os) {
         .windows => if (envValue(env, "LOCALAPPDATA")) |local|
@@ -216,6 +224,22 @@ test "data, config, and app roots follow each operating system" {
     try std.testing.expectEqualStrings("/home/tester/Library/Application Support", (try configDir(a, &env, .macos)).?);
     try std.testing.expectEqualStrings("/home/tester/.xdg-config", (try configDir(a, &env, .linux)).?);
     try std.testing.expectEqualStrings("C:\\Users\\Tester\\AppData\\Roaming", (try configDir(a, &env, .windows)).?);
+
+    try std.testing.expectEqualStrings("/home/tester/.local/state", (try stateDir(a, &env, .macos)).?);
+    try std.testing.expectEqualStrings("/home/tester/.local/state", (try stateDir(a, &env, .linux)).?);
+    try std.testing.expectEqualStrings("C:\\Users\\Tester\\.local/state", (try stateDir(a, &env, .windows)).?);
+}
+
+test "stateDir follows XDG_STATE_HOME on every platform" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", "/home/tester");
+    try env.put("USERPROFILE", "C:\\Users\\Tester");
+    try env.put("XDG_STATE_HOME", "/home/tester/.xdg-state");
+    try std.testing.expectEqualStrings("/home/tester/.xdg-state", (try stateDir(a, &env, .linux)).?);
+    try std.testing.expectEqualStrings("/home/tester/.xdg-state", (try stateDir(a, &env, .windows)).?);
 }
 
 test "store paths resolve only on their operating system" {

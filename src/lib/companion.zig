@@ -646,6 +646,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             } else {
                 return usageFail(a, "invalid --json value: {s}", .{value});
             }
+
         } else if (std.mem.eql(u8, arg, "--inherit")) {
             inherit = true;
         } else if (std.mem.eql(u8, arg, "--no-inherit")) {

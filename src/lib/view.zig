@@ -244,6 +244,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
             try session_args.append(a, arg["--session=".len..]);
         } else if (std.mem.startsWith(u8, arg, "--message=")) {
             try message_args.append(a, arg["--message=".len..]);
+
         } else if (std.mem.eql(u8, arg, "--json")) {
             as_json = true;
         } else if (std.mem.eql(u8, arg, "--redact")) {

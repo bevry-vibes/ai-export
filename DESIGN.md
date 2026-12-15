@@ -5,7 +5,7 @@
 
 ## problem and goals
 
-Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions. The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never imports conversations into another harness and never needs an API key.
+Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions. The tool reads harness stores read-only, except for the explicit `ai-export noise delete` and `ai-export session delete` commands. It never imports conversations into another harness and never needs an API key.
 
 ## history
 
@@ -24,9 +24,12 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 - `src/lib/inspect.zig` emits raw OpenCode session and message payloads.
 - `src/lib/redact.zig` and `src/lib/title.zig` provide redaction and titles for new companion entries.
 - `src/lib/noise.zig` and `src/lib/prune.zig` find and delete noise sessions.
+- `src/lib/session_delete.zig` builds and runs the per-harness delete command for explicit and noise deletes.
+- `src/lib/pin_state.zig` reads the TUI and Rune pin stores and writes the TUI pin file.
+- `src/lib/session_actions.zig` lists, archives, unarchives, pins, unpins, and deletes selected sessions.
 - `src/main.zig` runs the archive pipeline and the action dispatch.
 
-Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). Provider and model identities come from `agent-detect identify` recipe mode; never reimplement or guess them. All modes read the stores read-only.
+Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). Provider and model identities come from `agent-detect identify` recipe mode; never reimplement or guess them. All modes read the stores read-only except the explicit session and noise actions described below.
 
 ## supported stores
 
@@ -233,6 +236,28 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 Never commit `view` output. The companion action is the only committed path and it redacts new entries.
 
+## session listing, archive, pin, and delete
+
+`ai-export session` lists and changes session state in the harness. Selectors are positional or repeated `--session=...[<harness-id>/]<session-id>`. The action uses this selection order: explicit `--session`, `--stdin`, `--harness`, then the detected current harness unless `--no-inherit` is set. If no selection remains, the command returns a usage error.
+
+Listings are `all`, `archived`, `unarchived`, `pinned`, and `unpinned`. They emit one JSONL object per session with only `harness` and `session`, sorted by harness and session id. `--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`.
+
+```sh
+ai-export session unpinned --harness=opencode | ai-export session archive --stdin
+ai-export session archived --harness=opencode | ai-export session unarchive --stdin
+ai-export session pinned --harness=opencode | ai-export session unpin --stdin
+```
+
+`archive` and `unarchive` call the OpenCode HTTP API (`PATCH /api/session/<id>` with `{"archived":true|false}`). They never write `session_v2`. A legacy OpenCode id that is absent from `session_v2` is reported as `ignored`, so a bulk pipeline can finish cleanly. Archived state comes from `time_archived` in OpenCode, Kilo, and ZCode.
+
+The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` ids and Rune's `<data>/rune-opencode/opencode.sqlite` `navigation.pins` ids with `server: sidecar`. Listings read the Rune database only; if a present pin store cannot be read, the listing fails instead of guessing.
+
+`pin` and `unpin` update the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. They keep unrelated keys and existing pins, add or remove the session id, and write atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pin writing is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database.
+
+`delete` uses the harness's own CLI/API and the same `src/lib/session_delete.zig` path as `ai-export noise delete`. OpenCode uses `opencode session delete`, Kilo `kilo session delete`, Crush `crush session delete --cwd`, Codex `codex delete`, and Cline `cline history delete --session-id`; Goose is skipped because its CLI only confirms interactively. The current session is refused. A harness-only bulk delete requires `--stdin` or explicit selectors. `--dry-run` reports without calling the harness.
+
+`ai-export noise delete` keeps its discovery, per-harness queues, and export cleanup, but calls the shared delete module for every candidate, so the explicit and noise paths cannot drift.
+
 ## redaction, titles, and identity
 
 `ai-export companion` passes every new message body through two on-device filters before writing it, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); the global `--no-titles` skips them. `view --redact` applies the same filters on demand, and failure aborts without output. On macOS the native Desert Ant CLI is used. On Linux and Windows, where the official CLI does not expose Title, the portable LiteRT build of the same model is used through the `litert-lm` CLI when it is installed; the model path defaults to `<data>/ai-export/models/title.litertlm` and can be overridden with `AI_EXPORT_TITLE_MODEL`, while the executable can be overridden with `LITERT_LM`. This path was validated on Windows 10 x86_64 with `litert-lm` v0.20.1. When no Title provider is available, `companion` prints one warning and omits missing titles rather than failing; a provider that runs and then fails leaves the entry untitled. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
@@ -249,7 +274,7 @@ Agent-detect noise is filtered out of archives by default. It matches the fixtur
 
 Run `ai-export noise list` first. It groups matching sessions into **in our export and the harness**, **only in our export**, and **only in our harness**, with space-aligned columns (at least two spaces between columns): `harness  session id  cwd  keyword  N prompts  N responses  command to show session  command to delete session`. The show command is ready to run, e.g. `crush session show <id> --cwd <cwd>` (Crush keeps sessions in project-local stores). It considers both sources by default; pass `--from-harness` and/or `--from-export` to narrow what it reports.
 
-After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order; every harness uses one delete call per session: `opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`); harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Goose is skipped because its CLI asks for an interactive confirmation and has no non-interactive `--yes` flag (aaif-goose/goose#13777). On Windows a resolved `.cmd` or `.bat` shim starts through `cmd.exe`, because `CreateProcess` cannot run batch files. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available (`trash` on macOS, `gio trash` or `trash` on Linux, the Recycle Bin on Windows; permanent deletion after a warning if the Recycle Bin call fails). Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
+After reviewing that output, run `ai-export noise delete --from-harness` and/or `--from-export` — at least one is required. Harness deletions go exclusively through each harness's own CLI/API, with one queue per harness running in parallel (sessions within a harness stay in order; every harness uses one delete call per session: `opencode session delete`, `kilo session delete`, `crush session delete`, `codex delete`, `cline history delete`); the per-session delete path is shared with `ai-export session delete`, harness stores are never written to directly, and harnesses without a delete API are skipped and counted as ignored. Goose is skipped because its CLI asks for an interactive confirmation and has no non-interactive `--yes` flag (aaif-goose/goose#13777). On Windows a resolved `.cmd` or `.bat` shim starts through `cmd.exe`, because `CreateProcess` cannot run batch files. Export deletions remove the session's Markdown, JSON and matching attachment files, sending them to the Trash where available (`trash` on macOS, `gio trash` or `trash` on Linux, the Recycle Bin on Windows; permanent deletion after a warning if the Recycle Bin call fails). Both commands accept `--harness=<id>` and `--output=<dir>` to narrow the scope. The session running the command is excluded by its session id.
 
 ## kagi cache
 
@@ -257,7 +282,7 @@ Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Br
 
 ## safety
 
-Harness stores are never written to directly. `ai-export noise delete --from-harness` only invokes the harness's own delete API for noise sessions listed by `ai-export noise list`; harnesses without an API are left alone. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
+Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` and `unarchive` use the OpenCode HTTP API. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the Rune pin database but never write it. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
 
 ## advanced options
 
@@ -271,9 +296,9 @@ An action is required for data operations: `archive`, `session`, or `noise`. A b
 - `--archive=<path>` ingests an ad-hoc external export. Repeat the option for more than one archive.
 - `--kagi` fetches Kagi Assistant chats using the `KAGI_SESSION` token from the environment; the token is sent as both the current `assistant_session` cookie and the legacy `kagi_session` cookie.
 - `--kagi-share=<id>` fetches one public Kagi share.
-- `--temporary` keeps Kagi threads marked temporary (`temporary_duration` of `24h`, `7d`, or `30d`). They are omitted by default.
+- `--[no-]temporary` keeps Kagi threads marked temporary (`temporary_duration` of `24h`, `7d`, or `30d`); opt-in.
 - `--[no-]titles` controls all title generation — entry headings and session titles — by Desert Ant Title; it is enabled by default when Desert Ant Title is available on the platform.
-- `--noise` keeps agent-detect fixture-capture sessions.
+- `--[no-]noise` keeps agent-detect fixture-capture sessions; opt-in.
 - `--[no-]updates` keeps intermediate assistant turns and error messages in companions, views, and archives; by default they are dropped.
 - `--[no-]contexts` keeps harness-injected context envelopes as `# context` entries; by default they are dropped.
 - `--[no-]responses` includes assistant responses; enabled by default.
@@ -368,7 +393,9 @@ The canonical exit statuses for `ai-export`.
 
 | decision | reason | reopen when |
 | --- | --- | --- |
-| Harness stores are read-only except `noise delete`. | User data must never be rewritten. | A harness adds a safe delete API and the policy changes. |
+| Harness stores are read-only except `noise delete` and `session delete`. | User data must never be rewritten. | A harness adds a safe delete API and the policy changes. |
+| Session state uses official APIs before client stores. | Direct database writes can race the harness. | A harness exposes a stable API for the missing state. |
+| Pin writes only the OpenCode TUI preference file. | No pin API exists, and Rune keeps its own database. | OpenCode exposes a pin API. |
 | Plan companions fail on an unresolved identity. | A companion must not carry a guessed model. | The policy changes. |
 | Redaction uses gitleaks for secrets and approved Desert Ant categories for identity and financial data. | It keeps false positives out. | The approved category list changes. |
 | The ZCode SQLite database is authoritative. | It contains every session, including sessions without rollout files. | ZCode removes the database or changes its schema. |

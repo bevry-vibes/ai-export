@@ -24,6 +24,8 @@ const help = @import("lib/help.zig");
 const identity = @import("lib/identity.zig");
 const title_mod = @import("lib/title.zig");
 const platform = @import("lib/platform.zig");
+const session_actions = @import("lib/session_actions.zig");
+const tool = @import("lib/tool.zig");
 const trash = @import("lib/trash.zig");
 
 pub const usage = help.usage;
@@ -205,6 +207,7 @@ const QueueJob = struct {
     result: *HarnessResult,
     widths: NoiseWidths,
     v2: ?std.StringHashMap(void),
+    dry_run: bool = false,
 };
 
 fn appendFmt(a: std.mem.Allocator, buf: *std.ArrayList(u8), comptime fmt: []const u8, args: anytype) void {
@@ -246,6 +249,11 @@ fn drainQueue(job: QueueJob) void {
             streamAction(job.a, job.io, job.widths, "skipped", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
             continue;
         }
+        if (job.dry_run) {
+            result.removed += 1;
+            streamAction(job.a, job.io, job.widths, "would delete", result.harness, candidate.session.id, prune.inspectDir(candidate.session), prune.deleteCommand(job.a, candidate.session, prune.inspectDir(candidate.session)) catch "");
+            continue;
+        }
         prune.remove(job.a, job.io, job.env, candidate) catch |err| {
             if (err == error.NoDeleteApi or err == error.ApiUnavailable) {
                 result.ignored += 1;
@@ -271,6 +279,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
     var output: []const u8 = "";
     var from_harness = false;
     var from_export = false;
+    var dry_run = false;
     for (args) |arg| {
         if (std.mem.eql(u8, arg, "list")) {
             if (action != .none) return usageError(a, io, "only one noise action is allowed: list or delete");
@@ -286,6 +295,10 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
             from_harness = true;
         } else if (std.mem.eql(u8, arg, "--from-export")) {
             from_export = true;
+        } else if (std.mem.eql(u8, arg, "--dry-run") or std.mem.eql(u8, arg, "--dry")) {
+            dry_run = true;
+        } else if (std.mem.eql(u8, arg, "--no-dry")) {
+            dry_run = false;
         } else {
             writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised argument: {s}", .{arg})));
             return 2;
@@ -411,6 +424,7 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
                     .result = result,
                     .widths = widths,
                     .v2 = v2,
+                    .dry_run = dry_run,
                 };
                 try threads.append(a, try std.Thread.spawn(.{}, drainQueue, .{job}));
             }
@@ -425,14 +439,18 @@ fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.
             var tempOut: std.ArrayList(u8) = .empty;
             if (from_export) {
                 for (exported.items) |entry| {
-                    prune.removeExport(a, io, env, entry);
+                    if (!dry_run) prune.removeExport(a, io, env, entry);
                     removed += 1;
                     const label = trash.commandLabel(a, entry.json_path) catch "";
-                    actionLine(a, &tempOut, "deleted", widths, entry.harness, entry.id, entry.cwd, label);
+                    actionLine(a, &tempOut, if (dry_run) "would delete" else "deleted", widths, entry.harness, entry.id, entry.cwd, label);
                 }
             }
             if (tempOut.items.len > 0) writeOut(io, tempOut.items);
-            writeOut(io, try std.fmt.allocPrint(a, "noise delete: {d} removed, {d} ignored (no delete API), {d} failed\n", .{ removed, ignored, failed }));
+            if (dry_run) {
+                writeOut(io, try std.fmt.allocPrint(a, "noise delete: {d} would remove, {d} ignored (no delete API), {d} failed\n", .{ removed, ignored, failed }));
+            } else {
+                writeOut(io, try std.fmt.allocPrint(a, "noise delete: {d} removed, {d} ignored (no delete API), {d} failed\n", .{ removed, ignored, failed }));
+            }
             return if (failed == 0) 0 else 1;
         },
         .none => unreachable,
@@ -571,13 +589,19 @@ fn mainInner(init: std.process.Init) !u8 {
     const argv = action_args.items;
 
     if (argv.len == 0) {
-        writeOut(io, try help.withError(a, "missing action: use `companion`, `view`, `inspect`, `archive`, or `noise`"));
+        writeOut(io, try help.withError(a, "missing action: use `companion`, `view`, `inspect`, `archive`, `session`, or `noise`"));
         return 2;
     }
     if (std.mem.eql(u8, argv[0], "archive")) {
     } else if (std.mem.eql(u8, argv[0], "session")) {
-        writeOut(io, try help.withError(a, "session was renamed to view; use `ai-export view`"));
-        return 2;
+        const home = platform.homeDir(env, platform.currentOs()) orelse {
+            writeErr(io, "the home directory is not set\n");
+            return 1;
+        };
+        const outcome = try session_actions.run(a, io, home, env, argv[1..]);
+        if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
+        if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
+        return outcome.exit;
     } else if (std.mem.eql(u8, argv[0], "companion")) {
         const home = platform.homeDir(env, platform.currentOs()) orelse {
             writeErr(io, "the home directory is not set\n");

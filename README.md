@@ -2,7 +2,7 @@
 
 Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions.
 
-The tool reads harness stores read-only, except for the explicit `ai-export noise delete` command. It never writes back to a harness otherwise, never imports conversations into another harness, and never needs an API key.
+The tool reads harness stores read-only, except for the explicit `ai-export noise delete` and `ai-export session delete` commands and the OpenCode TUI pin write. It never writes back to a harness session store otherwise, never imports conversations into another harness, and never needs an API key.
 
 ## usage
 
@@ -44,6 +44,7 @@ The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not
 | view / inspect | yes | yes | yes | `agent-detect`; optional `gitleaks` + Desert Ant Redact, and Desert Ant Title or the LiteRT Title model |
 | zip archive import | yes | yes | yes | none — uses Zig's zip reader |
 | noise delete | yes | yes | yes | each harness CLI/API; unsupported harnesses are skipped |
+| session list/archive/pin/delete | yes | yes | yes | OpenCode archive API; OpenCode TUI pin file; each harness delete API |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
 
 **Titles on Linux and Windows.** The official `desertant` CLI only exposes Title on Apple silicon. The same model ships as a portable LiteRT bundle, so `ai-export` can use it through the [LiteRT-LM CLI](https://developers.google.com/edge/litert-lm/cli):
@@ -128,6 +129,38 @@ ai-export archive --output=<dir>
 
 Each session becomes one Markdown file and one JSON file under `~/AI`, with attachments copied beside it. Use `--dry` (alias `--dry-run`) to report without writing.
 
+### list, archive, pin, and delete sessions
+
+`ai-export session` lists and manages session state instead of exporting it.
+
+```sh
+ai-export session all --harness=opencode
+ai-export session archived --harness=opencode
+ai-export session unarchived --harness=opencode
+ai-export session pinned --harness=opencode
+ai-export session unpinned --harness=opencode
+
+ai-export session unpinned --harness=opencode | ai-export session archive --stdin
+ai-export session archived --harness=opencode | ai-export session unarchive --stdin
+ai-export session pinned --harness=opencode | ai-export session unpin --stdin
+
+ai-export session archive opencode/ses_...
+ai-export session archive --session=ses_...
+ai-export session archive --harness=opencode
+ai-export session delete opencode/ses_...
+ai-export session archive ses_... --dry-run
+```
+
+Listings emit one JSON object per line with only `harness` and `session`:
+
+```json
+{"harness":"opencode","session":"ses_..."}
+```
+
+`--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`. `--harness` selects every session in one harness when no selector or stdin is given. `--no-inherit` stops the action from using the detected current harness. `delete` with no selector requires `--stdin`.
+
+`archive` and `unarchive` use the OpenCode HTTP API and never write the session database. `pin` and `unpin` update the OpenCode TUI's `session.json`; OpenCode has no pin API, so Rune Desktop pinning is not supported yet ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)). `delete` uses each harness's own delete command, the same path as `ai-export noise delete`, and refuses the current session.
+
 ### remove noise sessions
 
 ```sh
@@ -135,7 +168,7 @@ ai-export noise list
 ai-export noise delete --from-harness
 ```
 
-Review the list first. The delete command uses each harness's own API. Unsupported harnesses are skipped.
+Review the list first. The delete command uses each harness's own API and the same per-session delete path as `ai-export session delete`. Unsupported harnesses are skipped.
 
 ### export Kagi Assistant
 

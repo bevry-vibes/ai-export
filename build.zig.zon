@@ -1,6 +1,6 @@
 .{
     .name = .ai_export,
-    .version = "2026.12.4-1",
+    .version = "2026.12.9-1",
     .minimum_zig_version = "0.17.0",
     .dependencies = .{},
     .paths = .{""},
