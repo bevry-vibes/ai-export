@@ -312,7 +312,37 @@ pub fn stamp(a: std.mem.Allocator, io: std.Io, raw: []const u8) ![]u8 {
     });
 }
 
-/// Keep titles human: spaces and punctuation stay, filesystem-hostile bytes go.
+fn lastCodepointStart(bytes: []const u8) ?usize {
+    if (bytes.len == 0) return null;
+    var i = bytes.len - 1;
+    var extra: usize = 0;
+    while (i > 0 and (bytes[i] & 0b1100_0000) == 0b1000_0000 and extra < 3) : (extra += 1) i -= 1;
+    const expected = std.unicode.utf8ByteSequenceLength(bytes[i]) catch return null;
+    if (@as(usize, expected) != bytes.len - i) return null;
+    return i;
+}
+
+fn isTitleTrim(c: u21) bool {
+    if (c < 0x80) {
+        const byte: u8 = @intCast(c);
+        return std.ascii.isWhitespace(byte) or std.ascii.isPunctuation(byte);
+    }
+    return switch (c) {
+        0x00A0, 0x1680, 0x2000...0x200A, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000 => true,
+        0x00A1, 0x00A7, 0x00AB, 0x00B6, 0x00B7, 0x00BB, 0x00BF,
+        0x060C, 0x061B, 0x061F, 0x06D4,
+        0x2010...0x2027, 0x2030...0x205E,
+        0x2E00...0x2E7F,
+        0x3001...0x3003, 0x3008...0x3011, 0x3014...0x301F, 0x3030, 0x303D,
+        0xFE10...0xFE19, 0xFE30...0xFE6B,
+        0xFF01...0xFF0F, 0xFF1A...0xFF20, 0xFF3B...0xFF40, 0xFF5B...0xFF65,
+        => true,
+        else => false,
+    };
+}
+
+/// Keep titles human: spaces and punctuation stay inside the title,
+/// filesystem-hostile bytes go, and trailing whitespace and punctuation are stripped.
 pub fn humanTitle(a: std.mem.Allocator, raw: []const u8) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(a);
@@ -330,7 +360,12 @@ pub fn humanTitle(a: std.mem.Allocator, raw: []const u8) ![]u8 {
         pending_space = false;
         if (out.items.len < 70) try out.append(a, c);
     }
-    while (out.items.len > 0 and out.items[out.items.len - 1] == ' ') _ = out.pop();
+    while (out.items.len > 0) {
+        const start = lastCodepointStart(out.items) orelse break;
+        const c = std.unicode.utf8Decode(out.items[start..]) catch break;
+        if (!isTitleTrim(c)) break;
+        while (out.items.len > start) _ = out.pop();
+    }
     if (out.items.len == 0) try out.appendSlice(a, "Untitled session");
     return out.toOwnedSlice(a);
 }

@@ -137,6 +137,19 @@ test "slug collapses punctuation and caps length" {
     try testing.expectEqualStrings("untitled", try model.slug(a, "!!!"));
 }
 
+test "humanTitle strips trailing whitespace and punctuation from filenames" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualStrings("Selamat datang", try model.humanTitle(a, "Selamat datang!"));
+    try testing.expectEqualStrings("What is this", try model.humanTitle(a, "What is this?"));
+    try testing.expectEqualStrings("Sudo Password Issue", try model.humanTitle(a, "Sudo Password Issue..."));
+    try testing.expectEqualStrings("Hello, World", try model.humanTitle(a, "Hello, World!?"));
+    try testing.expectEqualStrings("Parentheses", try model.humanTitle(a, "Parentheses);, "));
+    try testing.expectEqualStrings("Ellipsis", try model.humanTitle(a, "Ellipsis…"));
+    try testing.expectEqualStrings("Untitled session", try model.humanTitle(a, "!?…"));
+}
+
 test "stamp formats epoch milliseconds as UTC" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
