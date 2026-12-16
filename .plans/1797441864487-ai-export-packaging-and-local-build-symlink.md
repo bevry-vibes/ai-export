@@ -9,10 +9,12 @@ Status: proposed — evaluation and implementation plan; no packaging files or b
 
 `ai-export` and `agent-detect` publish six raw binaries in GitHub Releases for Windows, macOS, and Linux on x86_64 and ARM64. The binaries work, but a new user must find and install the runtime tools that provide the complete feature set.
 
-The request has two parts:
+The requests cover:
 
 1. Evaluate packages for Linux (AppImage), Windows (Scoop), and macOS (Homebrew tap) that include or install the full-feature dependencies. Evaluate the same channels for `agent-detect`. Treat Snap and Nix as stretch goals.
 2. Make local builds add a symlink in `XDG_BIN_HOME` to the local build when `XDG_BIN_HOME` has no entry with that name.
+3. A follow-up request adds `.deb` and `.rpm` Linux packages to the comparison and consideration.
+4. A second follow-up request adds `mise` and `pkgx` (`https://github.com/pkgxdev/pkgx`) to the comparison and consideration.
 
 This plan records the dependency facts, compares the channels, recommends a scope, and defines the implementation and validation steps.
 
@@ -36,6 +38,7 @@ Additional observations:
 - The Linux `desertant` binary is dynamically linked to `libcurl`, `libstdc++`, `libgcc_s`, and glibc. It loads resource bundles and fonts relative to its executable. `ldd` on the local Fedora host also lists transitive libraries such as OpenSSL and nghttp2.
 - Desert Ant v1.0.1 release assets are `desertant-linux-x86_64.tar.gz` (35.3 MB), `desertant-linux-arm64.tar.gz` (33.8 MB), `desertant-darwin-arm64.tar.gz` (13.7 MB), `desertant-windows-x86_64.zip` (46.6 MB), `checksums.txt`, and `desertant.rb`. Unpacked Linux content is about 85 MB.
 - The `bevry-vibes` organisation has no `homebrew-tap` or `scoop-bucket` repository yet. Both packages need new repositories, or a different hosting choice.
+- Debian trixie provides `gitleaks` 8.16 and Debian sid provides 8.26. Fedora provides a `gitleaks` package. Distribution versions vary by release, and `agent-detect` and `desertant` are not distribution packages.
 
 ## Evaluation
 
@@ -67,6 +70,32 @@ Proposed assets: `ai-export-linux-x86_64.AppImage` and `ai-export-linux-aarch64.
 ### Linux AppImage for `agent-detect`
 
 Standalone AppImage for `agent-detect` is not recommended in the first version. The released Linux binary is already a single static musl file. The only optional dependency is `sqlite3`. An AppImage adds a runtime, an extraction or FUSE requirement, and another update path for little benefit. The `ai-export` AppImage already contains `agent-detect`. Keep the raw binary as the primary standalone Linux package. Revisit a small `agent-detect` AppImage only if the project wants one uniform install form for both tools.
+
+### Linux `.deb` and `.rpm` for `ai-export`
+
+A `.deb` package serves Debian, Ubuntu, Linux Mint, and Pop!_OS on `amd64` and `arm64`. An `.rpm` package serves Fedora, RHEL, AlmaLinux, Rocky Linux, and openSUSE on `x86_64` and `aarch64`. Both formats install files under `/usr`, use the system package database, and update through `apt upgrade` or `dnf upgrade` when a signed repository is available. Both need root access at install time, although the tool runs as the normal user after installation.
+
+These channels are a good secondary Linux option. They reuse the full-feature dependency stage from the AppImage and give users native package tracking and uninstall. They do not replace the AppImage: the AppImage works without root, is one file, and does not require a distribution-specific package repository.
+
+Dependency strategy:
+
+- **Bundle the complete set privately for consistent full-feature behavior.** Install `ai-export` and its pinned `agent-detect`, static `sqlite3`, `gitleaks`, and Desert Ant files under `/usr/lib/ai-export`. Install a small `/usr/bin/ai-export` wrapper that prepends `/usr/lib/ai-export/bin` to `PATH`. Keep Desert Ant's non-glibc shared libraries in a private directory and load them from the bundled `desertant` wrapper. Do not expose the bundled `agent-detect`, `gitleaks`, `sqlite3`, or `desertant` as global commands, so they do not collide with distribution packages or other install methods.
+- **A hybrid dependency model is possible but weaker.** Debian and Fedora provide `sqlite3` and `gitleaks` in some releases, but versions vary and `agent-detect` and `desertant` are not distribution packages. Relying on distribution `gitleaks` needs a tested minimum version, and older releases may lack the package. Keep the complete bundled stage for the first version. Consider using distribution `sqlite3` and `gitleaks` later only where the package metadata can require a tested version and the release is in support.
+- **The glibc floor remains.** The bundled Desert Ant binary needs glibc 2.35 or newer, so a full-feature package targets Debian 12, Ubuntu 22.04, Fedora 41, and newer. State this in package metadata where the format allows it (`libc6 (>= 2.35)` and `glibc >= 2.35`) and in the README. The core raw binaries remain the option for musl and older systems.
+- **Models stay runtime data.** Do not download model weights in package scripts. Document the first-use download and cache behavior in the package description and README.
+
+Package details:
+
+- `.deb` metadata uses `Package: ai-export`, `Version: 2026.12.16-1`, `Architecture: amd64` or `arm64`, `Section: utils`, `Priority: optional`, copyright data in `/usr/share/doc/ai-export/copyright`, and no maintainer scripts unless a real need appears. The package installs the same files as the RPM.
+- `.rpm` metadata uses `Name: ai-export`, `Version: 2026.12.16`, `Release: 1`, `Arch: x86_64` or `aarch64`, `License: RPL-1.5`, `%doc` and `%license` files, and no scriptlets unless a real need appears.
+- Use conventional asset names such as `ai-export_2026.12.16-1_amd64.deb` and `ai-export-2026.12.16-1.x86_64.rpm`. Keep the architecture suffix in the release asset table.
+- Build both formats from one staged directory with a pinned tool such as `nfpm`, or with native `dpkg-deb` and `rpmbuild` if the tool cannot meet the metadata needs. Do not duplicate the dependency download and layout logic from the AppImage build.
+- Publish packages as release assets first. Add a signed apt repository and a signed dnf repository only if users need automatic upgrades; otherwise document manual download and `apt install ./...deb` or `dnf install ./...rpm`.
+- Validate each package with metadata inspection and a clean container install: `dpkg-deb -I`, `apt install ./...deb`, `rpm -qip`, `dnf install ./...rpm`, `ai-export --version`, bundled dependency versions, and uninstall. Run `lintian` and `rpmlint` when available.
+
+### Linux `.deb` and `.rpm` for `agent-detect`
+
+Standalone `.deb` and `.rpm` packages are not recommended for the first version. The released Linux binary is a single static musl file, and its only optional dependency is `sqlite3`. A standalone package adds two more formats for very little gain. If demand appears, reuse the same package builder to create `agent-detect` packages that install `/usr/bin/agent-detect` and depend on the distribution `sqlite3` CLI package or a private static `sqlite3`. Do not build a second full dependency bundle. Keep the raw static binary as the primary standalone Linux install.
 
 ### macOS Homebrew tap for both tools
 
@@ -135,14 +164,48 @@ Proposed scope:
 - Validate with `nix flake check` and `nix run .#ai-export -- --version`.
 - Do not start with a nixpkgs pull request. A flake is low-cost and can be proposed upstream later if maintainers want it. macOS Nix support needs separate testing because of Desert Ant's Apple silicon requirement.
 
+### mise (supplemental)
+
+`mise` is a per-user tool version manager. It can install tools from GitHub Releases through its `github:` backend and exposes them on `PATH` through shims. The `ubi:` backend was deprecated in mise 2026.4.0 and removed after 2026.11.14. Use `github:owner/repo`, not `ubi:owner/repo`.
+
+Current facts and fit:
+
+- `mise` 2026.12.0 has the `github:` backend. It selects a release asset by OS, architecture, and libc score, extracts archives as a whole, and verifies the release digest or checksum file. Single-file downloads can use the `bin` option. Our release assets have OS and architecture in their names, so the default may work, but the exact options need a real test.
+- The mise registry already includes `gitleaks` (`aqua:gitleaks/gitleaks`) and `sqlite` (`conda:sqlite` and `asdf:mise-plugins/mise-sqlite`). `ai-export`, `agent-detect`, and `desertant` are not in the registry. Users can install them with backend identifiers without a registry entry, such as `github:bevry-vibes/ai-export` and `github:Desert-Ant-Labs/desert-ant-cli`.
+- mise does not bundle a fixed dependency set and does not make runtime dependencies of one tool depend on another. A full-feature install is a `mise.toml` or set of `mise use` commands that install `ai-export`, `agent-detect`, `gitleaks`, `sqlite`, and `desertant` together. Verify which `sqlite` backend provides the `sqlite3` CLI on each OS, including Windows. Fall back to a system package where a backend is unavailable.
+- Desert Ant needs its extracted archive resources beside the executable. The `github:` backend extracts whole archives, so this should work, but test `desertant --version` and `desertant mcp` from the mise shim. The Desert Ant README still shows `ubi:` syntax that current mise rejects; our documentation must use `github:` or the upstream installer.
+- The Linux glibc 2.35 floor for Desert Ant, the model weight download at first use, and the Intel macOS and Windows ARM64 Desert Ant gaps remain the same as in the other channels.
+- Adding shorthands to the curated mise registry is optional and may not fit a young project. Backend identifiers work without a shorthand. Ship documentation and tested options first, then consider registry entries if the tools gain adoption.
+
+Recommendation: document and test `mise` as a low-cost supplemental install path for both tools. It needs no new package artifacts beyond the planned `checksums.txt` release asset. Do not claim that mise installs the full-feature dependency set automatically.
+
+### pkgx (defer pending adoption)
+
+`pkgx` is a standalone package runner. It runs packages from the `pkgxdev/pantry` definitions in temporary environments and can provide shell scripts and `dev` environments with dependencies. Packages are built from source recipes with `brewkit` into bottles. The pantry contains `sqlite.org` and `gitleaks.io` packages. It does not contain `ai-export`, `agent-detect`, or `desertant`.
+
+Fit and limits:
+
+- A `pkgx` package for `ai-export` needs a pantry recipe that builds the Zig binary with the pinned Zig toolchain, declares dependencies on `sqlite.org`, `gitleaks.io`, `agent-detect`, and `desertant`, and exposes `ai-export` through `provides`.
+- `agent-detect` needs its own recipe. `desertant` needs a separate Swift build recipe or a bottle recipe that preserves its resource bundles and platform limits. The Desert Ant package is the largest gap.
+- The pantry contribution guide says it is cautious about brand-new, single-maintainer projects with little adoption. It recommends a `mash` script as an interim distribution path. Both projects are young, so a pantry pull request may wait for broader adoption.
+- pkgx supports macOS 11 or newer on Intel and Apple silicon, and Linux x86_64 and arm64 with glibc 2.28 or newer. Desert Ant still needs glibc 2.35 or newer. Native Windows support is experimental with limited packages; WSL is the reliable Windows path. This does not cover the Windows channel that Scoop provides.
+- A pkgx package gives isolated, on-demand execution through `pkgx ai-export`, but it does not provide a persistent system command or a desktop package. Users who need a stable install still need the raw binary, AppImage, Homebrew, Scoop, or a distribution package.
+
+Recommendation: defer pkgx in the first version. Revisit after the main channels ship, the project has broader adoption, and a `desertant` pantry recipe is feasible. Use a `pkgxdev/mash` script only if a user explicitly asks for a temporary pkgx path.
+
 ### Comparison
 
 | Channel | Targets | Dependency method | Install command shape | Main benefit | Main cost or limit | Recommendation |
 | --- | --- | --- | --- | --- | --- | --- |
 | AppImage (`ai-export`) | Linux x86_64 and aarch64 | Bundled pinned binaries and libraries | Download, `chmod +x`, run | One file with the full feature set | Size, glibc 2.35 floor, dependency refresh requires a release | Implement |
 | AppImage (`agent-detect`) | Linux x86_64 and aarch64 | Bundle `sqlite3` | Download, `chmod +x`, run | Uniform single-file install | Adds runtime complexity to an already static binary | Defer |
+| `.deb` (`ai-export`) | Debian/Ubuntu amd64 and arm64 | Private bundled full set plus package metadata | `sudo apt install ./ai-export_<version>_amd64.deb` | Native apt package tracking and system install | Root install, glibc 2.35 floor, automatic upgrades need a signed apt repository | Implement after AppImage |
+| `.rpm` (`ai-export`) | Fedora/RHEL family x86_64 and aarch64 | Private bundled full set plus package metadata | `sudo dnf install ./ai-export-<version>-1.x86_64.rpm` | Native dnf package tracking and system install | Root install, glibc 2.35 floor, automatic upgrades need a signed dnf repository | Implement after AppImage |
+| `.deb` and `.rpm` (`agent-detect`) | Debian/Ubuntu and Fedora/RHEL families | Distribution `sqlite3` or private static `sqlite3` if requested | Package install later | Native package tracking | Extra formats for an already static binary | Defer; include in `ai-export` packages |
 | Homebrew tap | macOS arm64 and Intel | Formula dependencies plus `PATH` wrappers | `brew tap` and `brew install` | Native dependency management and updates | Intel lacks Desert Ant; Homebrew 6 tap trust; new tap repo | Implement |
 | Scoop | Windows x64, ARM64 caveat | Manifest `depends` plus `PATH` shims | `scoop bucket add` and `scoop install` | Native per-user install and dependency resolution | ARM64 lacks Desert Ant; VC++ Redistributable; new bucket repo | Implement |
+| `mise` (supplemental) | macOS, Linux, Windows where backends work | User-declared tool entries; `github:` backend plus registry backends | `mise use -g github:bevry-vibes/ai-export` with the other tools listed | Per-user version-managed tool install across platforms | No automatic dependency bundle; `ubi:` is removed; verify asset options and `sqlite3` backend per OS | Document and test; optional registry entries |
+| `pkgx` | macOS and Linux; Windows experimental or WSL | Pantry source recipes and declared dependencies | `pkgx ai-export` after a pantry package exists | Isolated on-demand execution with dependency resolution | No packages yet; Desert Ant and Zig recipes; pantry caution for young projects; limited Windows | Defer; revisit after adoption |
 | Snap | Linux | Classic concatenation or strict interfaces | `snap install` | Ubuntu Store presence | Hidden stores and harness CLIs need classic confinement | Defer |
 | Nix | Linux first | Wrapped runtime inputs and source build | `nix run` or flake package | Reproducible, clean dependency wrapping | Small audience, Desert Ant needs a custom derivation | Stretch |
 
@@ -170,7 +233,7 @@ Apply the same behaviour to `ai-export` and `agent-detect`. The default native b
 
 ### 2. Release checksums and package metadata (both repositories)
 
-Both release workflows generate a `checksums.txt` asset that lists SHA-256 values for every published binary and AppImage. Homebrew and Scoop updaters consume this file. Desert Ant already publishes the same style of file.
+Both release workflows generate a `checksums.txt` asset that lists SHA-256 values for every published binary and package asset (AppImage, `.deb`, and `.rpm` when present). Homebrew, Scoop, and package repository updaters consume this file. Desert Ant already publishes the same style of file.
 
 Keep package manifests out of the source repositories. Use two shared repositories under `bevry-vibes`:
 
@@ -216,7 +279,35 @@ AppDir/
 
 Update the release workflow to build the AppImages after the existing cross-compile job, publish the two AppImage assets and `checksums.txt`, and keep the six raw binaries. Keep pull-request runs limited to smoke tests; publish only on tag pushes. Do not add generated binaries to git. Update `README.md` with the two AppImage rows, the `chmod +x` example, the glibc 2.35 and first-use model download notes, and the raw-binary fallback for musl systems.
 
-### 4. Homebrew tap formulas (macOS)
+### 4. `.deb` and `.rpm` builds for `ai-export` (Linux, after AppImage)
+
+Reuse the staged full-feature Linux directory from the AppImage build. Move the staging step into a shared Linux packaging script or library so the AppImage, `.deb`, and `.rpm` outputs use the same pinned dependency versions, library closure, licence files, and `PATH` wrapper logic.
+
+Add a pinned package tool such as `nfpm` to the packaging dependencies. Generate both formats from the shared stage:
+
+- `/usr/bin/ai-export` wrapper that prepends `/usr/lib/ai-export/bin` to `PATH`.
+- `/usr/lib/ai-export/bin` with `agent-detect`, `sqlite3`, `gitleaks`, `desertant`, and `da`.
+- `/usr/lib/ai-export/libexec/desertant` with the Desert Ant resources and fonts.
+- `/usr/lib/ai-export/lib/desertant` with the private non-glibc shared libraries and wrapper.
+- `/usr/share/doc/ai-export` with the copyright, licence, and third-party notice files. Ensure RPM packaging marks the licence files with `%license` and the docs with `%doc`.
+
+Set package metadata for each format:
+
+- `.deb` uses `Package: ai-export`, `Version: 2026.12.16-1`, `Architecture: amd64` or `arm64`, `Section: utils`, `Priority: optional`, and `Depends: libc6 (>= 2.35)` for the private full bundle. Keep `Depends` minimal because bundled libraries are private.
+- `.rpm` uses `Name: ai-export`, `Version: 2026.12.16`, `Release: 1`, `Arch: x86_64` or `aarch64`, `License: RPL-1.5`, and `Requires: glibc >= 2.35` for the private full bundle.
+- Add description text that names the included tools, the Linux glibc floor, and the first-use Desert Ant model download. Keep configuration and user data out of the package.
+
+Add both package outputs to the release build after the AppImage step, include them in `checksums.txt`, and keep pull-request runs smoke-only. Publish the `.deb` and `.rpm` files as release assets without a hosted apt or dnf repository in the first version. Add a hosted repository with signed metadata only if automatic package updates are requested later.
+
+Update `README.md` with a short installation table for Debian/Ubuntu and Fedora/RHEL-family systems. Use `sudo apt install ./ai-export_<version>_amd64.deb` and `sudo dnf install ./ai-export-<version>-1.x86_64.rpm` examples, note that the bundled tool set remains private to `/usr/lib/ai-export`, and state that users run `ai-export` without root.
+
+Test package construction and installation in clean containers:
+
+- On Debian 12 and Ubuntu 22.04 or newer `amd64` and `arm64`, inspect the control file, install the `.deb`, run `ai-export --version`, check every bundled tool version, and remove the package.
+- On Fedora 41 or newer `x86_64` and `aarch64`, inspect the RPM metadata, install the `.rpm`, run the same checks, and remove the package.
+- Run `lintian` and `rpmlint` where they are available. Confirm that no package script downloads models or writes to the user's home directory.
+
+### 5. Homebrew tap formulas (macOS)
 
 `Formula/ai-export.rb` downloads `ai-export-macos-aarch64` or `ai-export-macos-x86_64`, verifies its SHA-256, installs the executable in `libexec`, and installs a `bin/ai-export` wrapper. The wrapper prepends `Formula["sqlite"].opt_bin` to `PATH` and preserves the user's `PATH` and environment overrides. Declare `sqlite`, `gitleaks`, and `bevry-vibes/tap/agent-detect` for all macOS builds. Add `desert-ant-labs/tap/desertant` only inside the Apple silicon block. Add `caveats` for Intel macOS and for first-use Desert Ant models.
 
@@ -224,7 +315,7 @@ Update the release workflow to build the AppImages after the existing cross-comp
 
 Update the tap README with the Homebrew 6 trust steps. Test the exact install path on Apple silicon and Intel macOS runners, including `brew test`, wrapper execution, and dependency presence. Test that a fresh install either installs `desertant` on Apple silicon or clearly reports the Intel limitation.
 
-### 5. Scoop bucket manifests (Windows)
+### 6. Scoop bucket manifests (Windows)
 
 `bucket/ai-export.json` downloads `ai-export-windows-x86_64.exe` or `ai-export-windows-aarch64.exe` for the selected architecture, verifies its SHA-256, exposes the `ai-export` shim, and declares `depends` on `sqlite`, `gitleaks`, `agent-detect`, and `desertant`.
 
@@ -234,7 +325,7 @@ Update the tap README with the Homebrew 6 trust steps. Test the exact install pa
 
 Update the bucket README with the bucket add command, the required alias if qualified dependencies are used, and the ARM64 limitation. Test a clean install on Windows x64: install the manifest, confirm all shims resolve through `Get-Command`, run `--version` and `agent-detect identify --help`, and confirm `desertant` starts.
 
-### 6. `agent-detect` scope
+### 7. `agent-detect` scope
 
 Implement for `agent-detect`:
 
@@ -242,16 +333,30 @@ Implement for `agent-detect`:
 - the `checksums.txt` release asset;
 - the Homebrew formula;
 - the Scoop manifest;
+- the tested `mise` install instructions for `agent-detect`;
 - release notes and README install sections for those channels.
 
-Do not implement a standalone AppImage or Snap package in the first version. Include `agent-detect` in the `ai-export` AppImage and keep its raw binaries as the simple direct install path.
+Do not implement a standalone AppImage, `.deb`, `.rpm`, or Snap package in the first version. Include `agent-detect` in the `ai-export` AppImage and `ai-export` `.deb`/`.rpm` packages, and keep its raw binaries as the simple direct install path.
 
-### 7. Stretch goals
+### 8. mise documentation and pkgx decision
+
+For `mise`:
+
+- Test `github:bevry-vibes/ai-export` and `github:bevry-vibes/agent-detect` on Linux and macOS, and on Windows where the backend works. Check that asset autodetection picks the right architecture and that checksum verification uses the release `checksums.txt`.
+- Record the exact backend options needed for the raw single-file assets (`bin` or platform options) in the README examples. Do not use `ubi:` in new documentation.
+- Test a full-feature `mise.toml` example with entries for `ai-export`, `agent-detect`, `gitleaks`, `sqlite`, and `desertant`. Verify `sqlite3` is on the path from the selected sqlite backend, and document a system package fallback where a backend is unavailable or incomplete. Verify `desertant --version` and `desertant mcp` from the mise install.
+- Add a short `mise` section to each README with the tested `mise use` commands and the dependency caveat. Do not claim that mise bundles the dependency set.
+- Consider mise registry shorthand pull requests for `ai-export` and `agent-detect` only after the backend-change guidance is tested and adoption justifies a curated entry.
+
+For `pkgx`, make no first-version implementation change. Keep the defer decision and the adoption and `desertant` recipe prerequisites in the plan and README follow-ups.
+
+### 9. Stretch goals
 
 After the main channels pass their clean-install tests:
 
 1. Add a Nix flake for Linux first, with `ai-export` and `agent-detect` packages that wrap the full dependency set. Test source builds and `nix run`.
 2. Re-evaluate Snap only if a store requirement appears and classic confinement can be approved. Document the strict-confinement blockers before any Snap work starts.
+3. Re-evaluate `pkgx` after project adoption and only if a `desertant` pantry recipe is practical.
 
 ## Order of work
 
@@ -259,14 +364,19 @@ After the main channels pass their clean-install tests:
 2. Add `checksums.txt` generation to both release workflows.
 3. Create the Homebrew tap and Scoop bucket repositories, add the formulae and manifests, and test clean installs.
 4. Add the AppImage dependency pin manifest, build script, release assets, and smoke tests.
-5. Update both READMEs and `DESIGN.md` for channels, dependencies, limitations, and local development symlinks.
-6. Add the Nix flake if the main channels are accepted. Revisit Snap separately.
+5. Reuse the Linux dependency stage to build `.deb` and `.rpm` release assets, add metadata checks, and test clean container installs.
+6. Test and document the `mise` backend identifiers and full-feature `mise.toml` examples for both tools. Record the `pkgx` defer decision.
+7. Update both READMEs and `DESIGN.md` for channels, dependencies, limitations, and local development symlinks.
+8. Add the Nix flake if the main channels are accepted. Revisit Snap and `pkgx` separately.
 
 ## Verification
 
 - On Linux x86_64 and aarch64, build both AppImages from clean checkouts. Confirm both files run `--version`, `--help`, and the extracted dependency commands. Confirm the AppImage runs with `--appimage-extract-and-run` when FUSE is absent. Confirm `ai-export companion` works with a sample input using the bundled dependencies, including first-use model handling or a documented prewarm step.
+- Build `ai-export` `.deb` and `.rpm` packages from the same Linux stage. Install them in clean Debian 12 or newer, Ubuntu 22.04 or newer, and Fedora 41 or newer containers for both supported architectures. Confirm `apt install ./...deb` and `dnf install ./...rpm` work, every bundled tool reports its pinned version, `ai-export` runs as a normal user, and uninstall removes the package files.
 - On macOS arm64, install from the Homebrew tap with a clean Homebrew prefix. Confirm `ai-export`, `agent-detect`, `sqlite3`, `gitleaks`, and `desertant` resolve through the wrappers. On Intel macOS, confirm the formula installs, `ai-export` runs, and the `caveats` explain that redaction needs Desert Ant.
 - On Windows x64, install the Scoop manifests in a clean environment. Confirm dependency shims, `--version`, `agent-detect identify --help`, and `desertant --version`. Test Windows ARM64 manually or record the reduced dependency set.
+- In clean shells on Linux, macOS, and supported Windows environments, run the README `mise` commands for both tools and the full-feature `mise.toml` example. Confirm asset selection, checksum verification, `ai-export --version`, `agent-detect --version`, and that every required runtime tool resolves on `PATH`. Confirm the documented system package fallback where a `mise` backend is unavailable.
+- `pkgx` has no verification step in this scope because no package is produced. Revisit the checks when a pantry recipe is proposed.
 - Run the README install commands verbatim for every channel. Check that checksums match the published assets.
 - Run `./scripts/zig build` in both repositories with a temporary `XDG_BIN_HOME`. Confirm the symlink is created only when the path is empty. Run the cases for an existing file, existing symlink, broken symlink, and absent directory. Confirm `zig build dist` and `zig build test` do not touch `XDG_BIN_HOME`.
 - Run both repositories' test suites and the existing release smoke tests. Confirm the six raw binary assets remain available for minimal and musl installs.
@@ -274,7 +384,9 @@ After the main channels pass their clean-install tests:
 ## Risks and mitigations
 
 - **Upstream coverage gaps.** Desert Ant lacks Intel macOS and Windows ARM64 builds. Keep dependencies conditional and document the gaps. Never ship a stale or wrong-architecture binary under another architecture's name.
-- **Stale bundled tools in AppImage.** Pin versions and checksums, record versions in release notes, and schedule a dependency refresh check. Users can set `AGENT_DETECT`, `GITLEAKS`, and `DESERTANT` to override bundled tools.
+- **Stale bundled tools in AppImage, `.deb`, and `.rpm`.** Pin versions and checksums, record versions in release notes, and schedule a dependency refresh check. Users can set `AGENT_DETECT`, `GITLEAKS`, and `DESERTANT` to override bundled tools.
+- **Linux package distribution and updates.** `.deb` and `.rpm` need per-format metadata, container install tests, and possibly signed apt and dnf repositories before they can provide automatic upgrades. Start with release assets and manual install commands. Do not rely on distribution `gitleaks` versions without a tested minimum. Keep the AppImage and raw binaries as the portable Linux options.
+- **Supplemental channel churn.** mise changed backends from `ubi:` to `github:` and the registry is curated. Test the documented commands against a recent mise release and avoid depending on a shorthand the registry does not carry. pkgx pantry acceptance and build recipes depend on project adoption and Desert Ant packaging feasibility. Keep both channels outside the full-feature guarantees until they are tested and packaged.
 - **Homebrew 6 trust and cross-tap dependencies.** Test the exact install flow in CI and document `brew trust` commands. Consider trusting only the project tap or distributing a copy of the Desert Ant formula only if the official tap flow is too fragile.
 - **Scoop bucket resolution and architecture.** Test the documented bucket alias and dependency names in a clean Windows environment. Keep architecture-specific URLs and shims.
 - **Build side effects.** The symlink step writes outside the repository. Keep it to the default native install step, never overwrite an existing entry, and keep the Windows privilege failure non-fatal with a clear message.
