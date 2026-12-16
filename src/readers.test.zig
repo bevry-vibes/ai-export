@@ -197,6 +197,50 @@ test "opencode archived sessions are hidden from discovery but readable by id" {
     try testing.expect(active_seen and archived_seen);
 }
 
+test "opencode v2-only databases without legacy tables are read" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, ".local/share/opencode");
+    const home = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const db = try std.fs.path.join(a, &.{ home, ".local/share/opencode/opencode.db" });
+    var env = std.process.Environ.Map.init(a);
+    try env.put("HOME", home);
+
+    const sql =
+        \\CREATE TABLE session_v2 (id TEXT PRIMARY KEY, title TEXT, slug TEXT, time_created INTEGER, time_archived INTEGER, directory TEXT, model TEXT);
+        \\CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+        \\CREATE TABLE session_part (message_id TEXT NOT NULL, session_id TEXT, ordinal INTEGER NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL);
+        \\INSERT INTO session_v2 VALUES ('ses_fresh','Fresh','fresh',1788893730000,NULL,'/tmp/fresh','builtin:test');
+        \\INSERT INTO session_message VALUES ('msg_prompt','ses_fresh',1788893731000,'user','{"text":"fresh prompt"}');
+        \\INSERT INTO session_message VALUES ('msg_answer','ses_fresh',1788893732000,'assistant','{"model":{"providerID":"test","id":"test-model"},"content":[{"type":"text","text":"fresh answer"}]}');
+        \\
+    ;
+    const sqlite = if (platform.currentOs() == .windows) "sqlite3.exe" else "sqlite3";
+    const created = exec.run(a, std.testing.io, &.{ sqlite, db }, sql) catch |err| switch (err) {
+        error.FileNotFound => return error.SkipZigTest,
+        else => return err,
+    };
+    if (created.code != 0) return error.SkipZigTest;
+
+    var sessions: std.ArrayList(model.Session) = .empty;
+    var stats = readers.Stats{};
+    readers.collectSqlSessions(a, std.testing.io, &env, &sessions, &stats, "opencode", null, null) catch |err| switch (err) {
+        error.SqliteUnavailable => return error.SkipZigTest,
+        else => return err,
+    };
+    try testing.expectEqual(@as(usize, 0), stats.failed);
+    try testing.expectEqual(@as(usize, 1), sessions.items.len);
+    const session = sessions.items[0];
+    try testing.expectEqualStrings("ses_fresh", session.id);
+    try testing.expectEqual(@as(usize, 2), session.messages.len);
+    try testing.expectEqualStrings("fresh prompt", session.messages[0].content);
+    try testing.expectEqualStrings("fresh answer", session.messages[1].content);
+}
+
 test "store path audit covers macOS, Linux, and Windows roots" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

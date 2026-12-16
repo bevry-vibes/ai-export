@@ -46,13 +46,21 @@ pub const SqlSpec = struct {
     paths: []const platform.StorePath,
     sessions_sql: []const u8,
     messages_sql: []const u8, // {s} is replaced with the quoted session id
+    // Optional legacy queries, run only when every listed table exists alongside the current schema.
+    legacy_sessions_tables: []const []const u8 = &.{},
+    legacy_sessions_sql: []const u8 = "",
+    legacy_messages_tables: []const []const u8 = &.{},
+    legacy_messages_sql: []const u8 = "",
     discover_root: []const u8 = "",
     discover_suffix: []const u8 = "",
 };
 
 const opencode_sessions =
     \\SELECT id, COALESCE(title,slug,'') AS title, time_created AS time, directory AS cwd, COALESCE(model,'') AS model, COALESCE(time_archived,0) AS archived FROM session_v2
-    \\UNION ALL
+    \\
+;
+
+const opencode_legacy_sessions =
     \\SELECT p.session_id AS id, COALESCE(s.title,s.slug,'') AS title, MIN(p.time_created) AS time, s.directory AS cwd, COALESCE(s.model,'') AS model, 0 AS archived FROM part p JOIN session s ON s.id = p.session_id WHERE s.id NOT IN (SELECT id FROM session_v2) GROUP BY p.session_id
     \\
 ;
@@ -89,7 +97,10 @@ const opencode_messages =
     \\WHERE sm.session_id = {s}
     \\  AND ((sm.type = 'assistant' AND COALESCE(json_array_length(json_extract(sm.data,'$.content')), 0) = 0)
     \\    OR (sm.type = 'user' AND COALESCE(json_extract(sm.data,'$.text'),'') = ''))
-    \\UNION ALL
+    \\
+;
+
+const opencode_legacy_messages =
     \\SELECT m.id AS id, MIN(p.time_created) AS time, json_extract(m.data,'$.role') AS role,
     \\  json_extract(m.data,'$.providerID') AS provider,
     \\  json_extract(m.data,'$.modelID') AS model,
@@ -104,7 +115,6 @@ const opencode_messages =
     \\FROM part p JOIN message m ON m.id = p.message_id
     \\WHERE p.session_id = {s} AND json_extract(p.data,'$.type') = 'text'
     \\GROUP BY m.id
-    \\ORDER BY time
     \\
 ;
 
@@ -295,6 +305,10 @@ pub const sql_specs = [_]SqlSpec{
         },
         .sessions_sql = opencode_sessions,
         .messages_sql = opencode_messages,
+        .legacy_sessions_tables = &.{ "session", "part" },
+        .legacy_sessions_sql = opencode_legacy_sessions,
+        .legacy_messages_tables = &.{ "message", "part" },
+        .legacy_messages_sql = opencode_legacy_messages,
     },
     .{
         .harness = "kilo",
@@ -733,9 +747,44 @@ pub fn collectFileSessions(a: std.mem.Allocator, io: std.Io, env: *const std.pro
     }
 }
 
-fn rowsForSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, spec: SqlSpec, db: []const u8, id: []const u8) ![]const std.json.Value {
+fn tableNames(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, db: []const u8) ![]const []const u8 {
+    const bytes = try sqliteJson(a, io, env, db, "SELECT name FROM sqlite_master WHERE type='table'");
+    const rows = rowsOf(a, bytes);
+    var names: std.ArrayList([]const u8) = .empty;
+    for (rows) |row| {
+        if (row != .object) continue;
+        const name = model.jstr(row.object, "name") orelse continue;
+        try names.append(a, try a.dupe(u8, name));
+    }
+    return names.toOwnedSlice(a);
+}
+
+fn hasAllTables(existing: []const []const u8, required: []const []const u8) bool {
+    for (required) |want| {
+        var found = false;
+        for (existing) |got| {
+            if (std.mem.eql(u8, got, want)) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
+fn rowsForSession(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, spec: SqlSpec, db: []const u8, id: []const u8, legacy_messages: bool) ![]const std.json.Value {
     const quoted = try sqlQuote(a, id);
-    const sql = try std.mem.replaceOwned(u8, a, spec.messages_sql, "{s}", quoted);
+    if (spec.legacy_messages_sql.len == 0) {
+        const sql = try std.mem.replaceOwned(u8, a, spec.messages_sql, "{s}", quoted);
+        const bytes = try sqliteJson(a, io, env, db, sql);
+        return rowsOf(a, bytes);
+    }
+    const current = try std.mem.replaceOwned(u8, a, spec.messages_sql, "{s}", quoted);
+    const sql = if (legacy_messages) blk: {
+        const legacy = try std.mem.replaceOwned(u8, a, spec.legacy_messages_sql, "{s}", quoted);
+        break :blk try std.fmt.allocPrint(a, "SELECT * FROM (\n{s}\n)\nUNION ALL\nSELECT * FROM (\n{s}\n)\nORDER BY time", .{ current, legacy });
+    } else try std.fmt.allocPrint(a, "{s}\nORDER BY time", .{current});
     const bytes = try sqliteJson(a, io, env, db, sql);
     return rowsOf(a, bytes);
 }
@@ -777,7 +826,21 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
         }
         for (dbs.items) |db| {
             if (std.Io.Dir.cwd().statFile(io, db, .{})) |_| {} else |_| continue;
-            const bytes = sqliteJson(a, io, env, db, spec.sessions_sql) catch |err| {
+            var table_name_list: []const []const u8 = &.{};
+            if (spec.legacy_sessions_sql.len > 0 or spec.legacy_messages_sql.len > 0) {
+                table_name_list = tableNames(a, io, env, db) catch |err| {
+                    if (err == error.SqliteUnavailable) return err;
+                    stats.failed += 1;
+                    continue;
+                };
+            }
+            const legacy_sessions = spec.legacy_sessions_sql.len > 0 and hasAllTables(table_name_list, spec.legacy_sessions_tables);
+            const legacy_messages = spec.legacy_messages_sql.len > 0 and hasAllTables(table_name_list, spec.legacy_messages_tables);
+            const sessions_sql = if (legacy_sessions)
+                try std.mem.concat(a, u8, &.{ spec.sessions_sql, "\nUNION ALL\n", spec.legacy_sessions_sql })
+            else
+                spec.sessions_sql;
+            const bytes = sqliteJson(a, io, env, db, sessions_sql) catch |err| {
                 if (err == error.SqliteUnavailable) return err;
                 stats.failed += 1;
                 continue;
@@ -802,7 +865,7 @@ pub fn collectSqlSessions(a: std.mem.Allocator, io: std.Io, env: *const std.proc
                 if (!matchesSelect(a, select, id, session_cwd)) continue;
                 var messages: std.ArrayList(Message) = .empty;
                 var attachments: std.ArrayList(Attachment) = .empty;
-                const msg_rows = rowsForSession(a, io, env, spec, db, id) catch {
+                const msg_rows = rowsForSession(a, io, env, spec, db, id, legacy_messages) catch {
                     stats.failed += 1;
                     continue;
                 };
