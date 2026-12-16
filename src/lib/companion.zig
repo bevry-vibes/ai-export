@@ -901,7 +901,9 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     }
 
     var redactor = redact.Redactor.init(a, io, env);
+    defer redactor.deinit();
     var title_gen = title_mod.Generator.init(a, io, env);
+    defer title_gen.deinit();
     var titles_available = titles;
     if (titles_available and !title_gen.available()) {
         titles_available = false;

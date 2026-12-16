@@ -7,6 +7,7 @@
 // All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
 
 const std = @import("std");
+const desertant = @import("desertant.zig");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
@@ -23,15 +24,28 @@ pub const Generator = struct {
     io: std.Io,
     env: *const std.process.Environ.Map,
     exe: ?[]const u8 = null,
+    mcp: desertant.Client,
     last_error: []const u8 = "",
 
     pub fn init(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map) Generator {
-        return .{ .a = a, .io = io, .env = env };
+        return .{ .a = a, .io = io, .env = env, .mcp = desertant.Client.init(a, io, env) };
+    }
+
+    pub fn deinit(self: *Generator) void {
+        self.mcp.deinit();
     }
 
     pub fn apply(self: *Generator, text: []const u8) !?[]const u8 {
         self.last_error = "";
         if (std.mem.trim(u8, text, " \t\r\n").len == 0) return null;
+
+        if (try self.mcp.call("desertant_title", text)) |value| {
+            const result = self.titleFromValue(value) catch |err| switch (err) {
+                error.TitleFailed => null,
+                else => return err,
+            };
+            if (result) |title| return title;
+        }
 
         if (self.exe) |cached| {
             const cached_result = self.run(cached, text) catch |err| switch (err) {
@@ -92,11 +106,15 @@ pub const Generator = struct {
             self.last_error = "desertant title returned invalid JSON\n";
             return error.TitleFailed;
         };
-        if (parsed.value != .object) {
+        return try self.titleFromValue(parsed.value);
+    }
+
+    fn titleFromValue(self: *Generator, value: std.json.Value) !?[]const u8 {
+        if (value != .object) {
             self.last_error = "desertant title returned an unexpected JSON value\n";
             return error.TitleFailed;
         }
-        const raw = model.jstr(parsed.value.object, "title") orelse {
+        const raw = model.jstr(value.object, "title") orelse {
             self.last_error = "desertant title returned no title\n";
             return error.TitleFailed;
         };

@@ -507,6 +507,7 @@ fn mainInner(init: std.process.Init) !u8 {
     }
 
     var title_gen = title_mod.Generator.init(a, io, env);
+    defer title_gen.deinit();
     var titles = title_gen.available();
     var only_filter: view_mod.Only = .all;
     var only_filter_seen = false;

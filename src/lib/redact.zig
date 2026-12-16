@@ -7,6 +7,7 @@
 // All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
 
 const std = @import("std");
+const desertant = @import("desertant.zig");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
 const render = @import("render.zig");
@@ -82,10 +83,15 @@ pub const Redactor = struct {
     gitleaks_exe: ?[]const u8 = null,
     desertant_exe: ?[]const u8 = null,
     child_env: ?std.process.Environ.Map = null,
+    mcp: desertant.Client,
     last_error: []const u8 = "",
 
     pub fn init(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map) Redactor {
-        return .{ .a = a, .io = io, .env = env };
+        return .{ .a = a, .io = io, .env = env, .mcp = desertant.Client.init(a, io, env) };
+    }
+
+    pub fn deinit(self: *Redactor) void {
+        self.mcp.deinit();
     }
 
     pub fn apply(self: *Redactor, text: []const u8) ![]const u8 {
@@ -167,6 +173,13 @@ pub const Redactor = struct {
     }
 
     fn redactIdentity(self: *Redactor, text: []const u8) ![]const u8 {
+        if (try self.mcp.call("desertant_redact", text)) |value| {
+            const parsed = self.resultFromValue(value) catch |err| switch (err) {
+                error.RedactFailed => null,
+                else => return err,
+            };
+            if (parsed) |result| return result;
+        }
         if (self.desertant_exe) |cached| {
             if (try self.runDesertant(cached, text)) |value| return value;
         }
@@ -204,15 +217,19 @@ pub const Redactor = struct {
             self.last_error = "desertant redact returned invalid JSON\n";
             return error.RedactFailed;
         };
-        if (parsed.value != .object) {
+        return try self.resultFromValue(parsed.value);
+    }
+
+    fn resultFromValue(self: *Redactor, value: std.json.Value) ![]const u8 {
+        if (value != .object) {
             self.last_error = "desertant redact returned an unexpected JSON value\n";
             return error.RedactFailed;
         }
-        const redacted = model.jstr(parsed.value.object, "redacted") orelse {
+        const redacted = model.jstr(value.object, "redacted") orelse {
             self.last_error = "desertant redact returned no redacted text\n";
             return error.RedactFailed;
         };
-        const items = parsed.value.object.get("items") orelse {
+        const items = value.object.get("items") orelse {
             self.last_error = "desertant redact returned no placeholder map\n";
             return error.RedactFailed;
         };
@@ -352,5 +369,6 @@ test "missing gitleaks fails closed instead of returning the input" {
     var env = std.process.Environ.Map.init(a);
     try env.put("PATH", "/nonexistent");
     var redactor = Redactor.init(a, std.testing.io, &env);
+    defer redactor.deinit();
     try std.testing.expectError(error.RedactUnavailable, redactor.apply("secret"));
 }

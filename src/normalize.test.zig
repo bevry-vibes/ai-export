@@ -33,6 +33,7 @@ test {
     _ = @import("lib/pin_state.zig");
     _ = title;
     _ = redact;
+    _ = @import("lib/desertant.zig");
     _ = kagi;
 }
 

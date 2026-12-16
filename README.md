@@ -47,7 +47,7 @@ The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not
 | session list/archive/pin/delete | yes | yes | yes | OpenCode archive API; OpenCode TUI pin file; each harness delete API |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
 
-**Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` invokes `desertant` (or `da`) from `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex` and keep the Microsoft Visual C++ Redistributable installed.
+**Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` uses a persistent `desertant mcp` session when available so each model loads once per command, and falls back to one-shot CLI calls otherwise. It finds `desertant` (or `da`) on `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex` and keep the Microsoft Visual C++ Redistributable installed.
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, Freehand, Hermes, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
