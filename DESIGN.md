@@ -260,7 +260,7 @@ The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` 
 
 ## redaction, titles, and identity
 
-`ai-export companion` passes every new message body through two on-device filters before writing it, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); the global `--no-titles` skips them. `view --redact` applies the same filters on demand, and failure aborts without output. On macOS the native Desert Ant CLI is used. On Linux and Windows, where the official CLI does not expose Title, the portable LiteRT build of the same model is used through the `litert-lm` CLI when it is installed; the model path defaults to `<data>/ai-export/models/title.litertlm` and can be overridden with `AI_EXPORT_TITLE_MODEL`, while the executable can be overridden with `LITERT_LM`. This path was validated on Windows 10 x86_64 with `litert-lm` v0.20.1. When no Title provider is available, `companion` prints one warning and omits missing titles rather than failing; a provider that runs and then fails leaves the entry untitled. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
+`ai-export companion` passes every new message body through two on-device filters before writing it, leaving the heading and metadata lines intact. [gitleaks](https://github.com/gitleaks/gitleaks) redacts technical secrets: provider API keys and access tokens (OpenAI, Anthropic, GitHub, GitLab, Slack, Stripe, AWS, Google, Hugging Face, npm, PyPI, SendGrid), JWTs, private keys, bearer tokens, password assignments and credentials in connection URLs. [Desert Ant Redact](https://desertant.com/models/redact/) then redacts only the approved identity and financial categories: credit card, bank account, passport, government ID, driver’s license, tax ID and SSN. Every other Redact label is restored. Titles then come from [Desert Ant Title](https://desertant.com/models/title/); the global `--no-titles` skips them. `view --redact` applies the same filters on demand, and failure aborts without output. The official Desert Ant CLI (`desertant` or `da`, overridden by `DESERTANT`) provides both Redact and Title on macOS, Linux, and Windows since CLI 1.0.0 (core 7.0.0); models download on first use. When the CLI is missing, `companion` prints one warning and omits missing titles rather than failing; a CLI that runs and then fails leaves the entry untitled. Every response identity must resolve with agent-detect, so a companion never carries a guessed model.
 
 ## external archives and duplicates
 
@@ -326,33 +326,14 @@ Remove-Item Env:KAGI_SESSION
 
 `--print` refuses to write the token to a terminal; use command substitution. On Windows, run `scripts\kagi-session.cmd` or `python scripts\kagi-session.py`. On macOS, Chrome and Vivaldi may prompt for keychain access the first time; allow it or set `KAGI_SESSION` manually.
 
-### Desert Ant on Windows
+### Desert Ant CLI
 
-Windows x64 support merged into `desert-ant-cli` main through Desert-Ant-Labs/desert-ant-cli#10. The latest release, 0.8.0, predates that merge, so the next release will carry the Windows zip. Until then, use the `windows-x86_64` artifact from the merged pull request or the LiteRT bridge below.
+[Desert Ant CLI](https://github.com/Desert-Ant-Labs/desert-ant-cli) 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` invokes `desertant` (or `da`) for both and no longer needs a LiteRT bridge. Put the CLI on PATH or set `DESERTANT` to its executable.
 
-- The Windows zip holds `desertant.exe` and the DLLs Windows does not ship. Put the folder on PATH or set `DESERTANT` to `desertant.exe`.
-- The CLI needs the Microsoft Visual C++ Redistributable.
-- Redact uses the 24.5MB int8 LiteRT model and caches it under `%TEMP%\desert-ant-models`.
+- On Windows, install from PowerShell with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex`. The release zip holds `desertant.exe` and the DLLs Windows does not ship; the CLI needs the Microsoft Visual C++ Redistributable.
+- Redact and Title download their models on first use into the Desert Ant cache; `desertant doctor` shows their readiness.
 - `gitleaks` still handles technical secrets. `ai-export companion` runs both filters before writing new entries.
-- Title is not in the Windows CLI. `ai-export` uses the LiteRT Title model through `litert-lm` as documented above.
-
-The Windows CLI build was validated on Windows 10 x86_64 with `desertant` 0.8.0 and core 6.0.0. The merge adds Windows to the CLI and release workflows; the next release will publish the zip.
-
-### LiteRT Redact bridge
-
-`scripts/redact-session.py` is a fallback for Windows hosts without the Desert Ant CLI. It runs the official 24.5MB int8 Redact model through `ai-edge-litert` and `tokenizers`. It uses 256-token windows with 64-token overlap and deterministic checks for SSN, EIN, IBAN, and cards. It emits only the approved labels, so the restore step in `redact.zig` stays in one place.
-
-Set `AI_EXPORT_REDACT` to `scripts\redact-session.cmd` to force the bridge. Without the variable, the CLI is preferred and the bridge is used only when the CLI is absent. `scripts/redact-session.cmd` creates a uv virtual environment under `%LOCALAPPDATA%\ai-export\redact-venv`. The model files live under `%LOCALAPPDATA%\ai-export\models\redact` or `AI_EXPORT_REDACT_MODEL_DIR`:
-
-```powershell
-$models = "$env:LOCALAPPDATA\ai-export\models\redact"
-mkdir $models -Force
-curl.exe -fL --output "$models\redact.tflite" "https://huggingface.co/desert-ant-labs/redact/resolve/main/redact.tflite"
-curl.exe -fL --output "$models\tokenizer.json" "https://huggingface.co/desert-ant-labs/redact/resolve/main/tokenizer.json"
-curl.exe -fL --output "$models\config.json" "https://huggingface.co/desert-ant-labs/redact/resolve/main/config.json"
-```
-
-The bridge was validated on Windows 10 x86_64. It is slower than the native CLI and is not the default when the CLI is present.
+- The previous LiteRT-LM Title path and the `scripts/redact-session.*` Redact bridge were removed in favour of the official CLI.
 
 ### iCloud output folders
 

@@ -4,7 +4,7 @@
 * Assisted-by: OpenCode · GLM 5.3 Flash <opencode-opencodego-glm53flash@local>
 * Companion: [1796273631766-ai-export-cross-platform.session.md](1796273631766-ai-export-cross-platform.session.md)
 
-Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, Kagi export, Desert Ant Title through `litert-lm`, and Desert Ant Redact through the Windows CLI build are validated; Windows ARM64 runtime remains unverified and the Windows Redact CLI is merged but not released
+Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin cleanup, batch shims, Kagi export, and the official Desert Ant CLI (Title and Redact) are integrated; Linux Title and Redact were revalidated with Desert Ant CLI 1.0.1, while Windows revalidation with the released CLI 1.0.0+ and Windows ARM64 runtime remain pending
 
 ## Progress
 
@@ -12,7 +12,7 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Harness path audit for Linux, macOS, and Windows, with per-OS rows and a fixture-style test per store.
 - [x] External tool lookup (`AGENT_DETECT`, `GITLEAKS`, `DESERTANT`, `sqlite3`, `fm`, `curl`, harness CLIs) with PATH and Windows suffix handling.
 - [x] Desert Ant Title absence now warns once and falls back to untitled headings; redaction still fails closed.
-- [x] Linux/Windows titles use the official Title LiteRT bundle through `litert-lm`; macOS keeps the native Desert Ant CLI. Model and executable are opt-in, with env overrides and clear missing-tool behavior.
+- [x] The official Desert Ant CLI (`desertant`/`da`, overridden by `DESERTANT`) provides Title and Redact on macOS, Linux, and Windows; missing Title warns once and leaves headings untitled, while redaction fails closed.
 - [x] Zip import uses Zig's `std.zip`; no `unzip` dependency.
 - [x] Cleanup uses `trash` (macOS), `gio trash`/`trash` (Linux), and the Recycle Bin on Windows with a warned permanent fallback; Goose deletion is skipped because its CLI needs an interactive terminal (aaif-goose/goose#13777).
 - [x] Windows console code page set at startup; Windows binaries cross-compile.
@@ -22,9 +22,9 @@ Status: in progress — Windows x86_64 runtime paths, tool lookup, Recycle Bin c
 - [x] Windows CLI lookup prefers `.exe` and runs `.cmd`/`.bat` shims through `cmd.exe`; Recycle Bin cleanup uses `SHFileOperationW`.
 - [x] Kagi cache keys hash the ISO revision, so Windows accepts the file name; the browser helper reads Edge, prefers the Windows default browser, and prefers the Linux HTTPS handler (`xdg-settings`, `xdg-mime`, `gio`, then `$BROWSER`).
 - [x] Noise patterns cover the Windows `agent-detect.exe fixtures capture` and `agent-detect-dev.exe fixtures capture` commands.
-- [x] Windows Title runs through `litert-lm` v0.20.1 and the LiteRT model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`; the model generated the headings in this plan companion.
-- [x] Desert Ant Redact runs on Windows through the Windows CLI build merged in Desert-Ant-Labs/desert-ant-cli#10 (0.8.0, core 6.0.0) and through the LiteRT bridge. `ai-export session` now runs without `--unsafe`. Release 0.8.0 predates the merge, so the CLI stays a manual install until the next release.
-- [x] Add `scripts/redact-session.py` as a LiteRT fallback for Windows hosts without the CLI. It uses the official int8 model through `ai-edge-litert`, 256-token windows, and deterministic checks for SSN, EIN, IBAN, and cards. Validated on Windows 10 with `AI_EXPORT_REDACT`.
+- [x] Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on Linux and Windows x64. The LiteRT-LM Title path and the `scripts/redact-session.*` LiteRT bridge were removed in favour of the official CLI.
+- [x] Revalidated on Linux (Fedora 45 x86_64) with Desert Ant CLI 1.0.1: `ai-export view` generated entry titles and parsed Redact JSON through the official CLI.
+- [ ] Revalidate Title and Redact on Windows x86_64 with the released Desert Ant CLI 1.0.0 or newer.
 
 Windows runtime result: the final archive wrote 149 Kagi transcripts and 221 attachments, with 0 failures. The noise pass removed 134 sessions from harnesses and the export. The 87 remaining noise entries use a harness with no delete API, a legacy OpenCode row that the current API cannot resolve, or Goose's interactive-only confirmation. The final plan companion was generated with gitleaks and Desert Ant Redact, and its headings with Desert Ant Title.
 
@@ -43,8 +43,8 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 | `agent-detect` | Intel and ARM | x86_64 and ARM64 | x86_64 and ARM64 |
 | `sqlite3` CLI | yes | yes | install separately |
 | `gitleaks` | yes | yes | install separately |
-| Desert Ant Redact CLI | documented Apple silicon | yes | Windows x64 merged in Desert-Ant-Labs/desert-ant-cli#10, pending release; validated on Windows 10 |
-| Desert Ant Title | Apple silicon | official LiteRT model via `litert-lm` | official LiteRT model via `litert-lm`; validated on Windows 10 |
+| Desert Ant Redact CLI | yes, CLI 1.0.0+ | yes, CLI 1.0.0+ | yes, CLI 1.0.0+ on Windows x64 |
+| Desert Ant Title | yes, CLI 1.0.0+ | yes, CLI 1.0.0+ | yes, CLI 1.0.0+ on Windows x64 |
 | `fm` title generation | Apple silicon | no | no |
 | `unzip` for archives | not needed | not needed | not needed |
 | Trash integration | `trash` | `gio trash` or `trash` | Recycle Bin via `SHFileOperationW`; permanent delete with warning on failure |
@@ -60,7 +60,7 @@ This plan closes the Linux and Windows gaps without changing the macOS behaviour
 
 ## Non-goals
 
-- Write a Title model replacement. Linux and Windows use Desert Ant's own portable LiteRT Title bundle through `litert-lm`; the weights are not bundled.
+- Write a Title model replacement. `ai-export` uses the official Desert Ant CLI; the weights are not bundled.
 - Add code signing, notarisation, or the release pipeline. A separate plan covers those.
 - Change the transcript format or redaction categories.
 
@@ -111,16 +111,15 @@ Centralise executable lookup with these rules:
 
 Apply the lookup to `agent-detect`, `gitleaks`, `desertant`, `sqlite3`, `fm`, `unzip`, `curl`, and the harness CLIs.
 
-### 5. Define the Desert Ant fallback
+### 5. Define the Desert Ant integration
 
-The Title model runs on Apple platforms only. The Redact model lists Apple, Linux, and Windows. The CLI documentation lists macOS and Linux, but Windows x64 support merged through Desert-Ant-Labs/desert-ant-cli#10 and will ship in the next release.
+Desert Ant CLI 1.0.0 (core 7.0.0) provides Title and Redact on macOS, Linux, and Windows x64. The CLI downloads its models on first use and can be checked with `desertant doctor`.
 
 Do this:
 
-- On Linux, keep Redact and require `--no-titles` by default when Title is unavailable. Detect the failure and print one clear warning.
-- On Windows, install a Desert Ant build with Windows support, put `desertant.exe` on PATH or set `DESERTANT`, and use its Redact command. Until the next release, use the build merged in Desert-Ant-Labs/desert-ant-cli#10, the LiteRT bridge, or pass `--unsafe`.
-- On every OS, make title failure non-fatal with `--no-titles`. Keep redaction failure fatal.
-- Add a test for each fallback path.
+- Locate `desertant` (or `da`) on PATH or through `DESERTANT` on every OS.
+- Treat a missing or failing Title provider as non-fatal: print one warning and leave headings untitled. Keep redaction failure fatal.
+- Add tests for tool lookup and the missing-provider behavior.
 
 ### 6. Remove the `unzip` requirement
 
@@ -161,7 +160,7 @@ Record the Title and Redact limits, the archive fallback, and the noise-delete l
 ## Delivery order
 
 1. Platform path helpers and harness path audit.
-2. External tool lookup and Desert Ant fallbacks.
+2. External tool lookup and Desert Ant integration.
 3. Zip handling and cleanup commands.
 4. Windows console and path fixes.
 5. GitHub Actions test matrix.
@@ -182,8 +181,8 @@ Each step must keep the macOS tests green.
 
 ## Risks and decisions
 
-- **Title needs a local model.** macOS uses the native CLI; Linux and Windows use the LiteRT model through `litert-lm`. A missing model warns and falls back to untitled headings.
-- **Redact on Windows is merged but unreleased.** Windows x64 support merged in Desert-Ant-Labs/desert-ant-cli#10 and was validated on Windows 10, but release 0.8.0 predates it. Until the next release, install that build, use the LiteRT bridge, or pass `--unsafe`; never silently skip redaction.
+- **Desert Ant CLI needs its models.** The official CLI provides Title and Redact on every platform and downloads models on first use; `desertant doctor` reports readiness. A missing or failing Title provider warns and falls back to untitled headings.
+- **Redact requires Desert Ant CLI 1.0.0+.** On Windows x64 the released CLI and Microsoft Visual C++ Redistributable are required; never silently skip redaction.
 - **Harness paths drift.** `agent-detect` and `ai-export` duplicate the path knowledge. Add a fixture per row and check it against `agent-detect` releases.
 - **Zip support has a cost.** A Zig zip reader avoids a dependency but adds code. A platform branch is smaller but less uniform. Choose after a short spike.
 - **Windows ARM64 is build-only for now.** Test it when a hosted runner or local machine is available.

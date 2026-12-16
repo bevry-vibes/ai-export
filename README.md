@@ -34,30 +34,20 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
-**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export companion` needs [gitleaks](https://github.com/gitleaks/gitleaks) and [Desert Ant](https://desertant.com/) to redact and title new entries; missing Desert Ant Title leaves entries untitled with a warning. `ai-export view` and `ai-export inspect` do not redact or title by default. On Windows, use a Desert Ant build with Windows support (merged in desert-ant-cli#10, pending release) or the LiteRT bridge; see [DESIGN.md](./DESIGN.md#litert-redact-bridge). Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
+**Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export companion` needs [gitleaks](https://github.com/gitleaks/gitleaks) and the [Desert Ant CLI](https://github.com/Desert-Ant-Labs/desert-ant-cli) 1.0.0 or newer to redact and title new entries; missing Desert Ant Title leaves entries untitled with a warning. `ai-export view` and `ai-export inspect` do not redact or title by default. Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
 
 **Platform support.** macOS, Linux, and Windows are exercised in CI. Windows x86_64 runtime paths were validated on Windows 10; Windows ARM64 remains build-only.
 
 | feature | macOS | Linux | Windows | tools and fallbacks |
 | --- | --- | --- | --- | --- |
 | archive export | yes | yes | yes | `sqlite3` for SQLite stores; missing `sqlite3` skips those stores with a warning |
-| view / inspect | yes | yes | yes | `agent-detect`; optional `gitleaks` + Desert Ant Redact, and Desert Ant Title or the LiteRT Title model |
+| view / inspect | yes | yes | yes | `agent-detect`; optional `gitleaks` + Desert Ant Redact, and Desert Ant Title |
 | zip archive import | yes | yes | yes | none — uses Zig's zip reader |
 | noise delete | yes | yes | yes | each harness CLI/API; unsupported harnesses are skipped |
 | session list/archive/pin/delete | yes | yes | yes | OpenCode archive API; OpenCode TUI pin file; each harness delete API |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
 
-**Titles on Linux and Windows.** The official `desertant` CLI only exposes Title on Apple silicon. The same model ships as a portable LiteRT bundle, so `ai-export` can use it through the [LiteRT-LM CLI](https://developers.google.com/edge/litert-lm/cli):
-
-```sh
-uv tool install litert-lm
-models="${XDG_DATA_HOME:-$HOME/.local/share}/ai-export/models"
-mkdir -p "$models"
-curl -fL -o "$models/title.litertlm" \
-  "https://huggingface.co/desert-ant-labs/title/resolve/main/litert/title.litertlm?download=true"
-```
-
-The model is 348 MB, plus about 340 MB of LiteRT cache on first use, and is covered by the [Desert Ant Labs Source-Available License](https://license.desertant.com/). `ai-export` finds `litert-lm` on `PATH` and the model at that path automatically. On Windows, put the model at `%LOCALAPPDATA%\ai-export\models\title.litertlm`. Override the executable and model with `LITERT_LM` and `AI_EXPORT_TITLE_MODEL`.
+**Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` invokes `desertant` (or `da`) from `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex` and keep the Microsoft Visual C++ Redistributable installed.
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, Freehand, Hermes, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
