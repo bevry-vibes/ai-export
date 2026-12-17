@@ -82,3 +82,31 @@ add .deb and .rpm as well to our plan comparison/consideration
 ```
 
 add mise and pkgx https://github.com/pkgxdev/pkgx to the plan comparison/consideration too
+
+---
+
+# response: Plan for future releases and documentation
+
+``` json
+{ "agent": "opencode-opencodego-deepseekv41flash", "session": "ses_d80299ff2ffehATzOWOpuAM1pY", "message": "msg_2802d37f4001yZtcGKpF0bEQMi", "time": "2026-12-16T18:46:16.829Z" }
+```
+
+Updated the plan and regenerated its companion, then committed both in `cfd93a5` (`docs(plans): compare deb, rpm, mise, and pkgx`).
+
+Changes:
+
+- **`.deb` and `.rpm`**: Added evaluation, comparison rows, implementation steps, verification, and risks for Linux distribution packages. They are secondary channels after AppImage, reusing the private bundled dependency stage under `/usr/lib/ai-export`, with the glibc 2.35 floor and release-asset-first distribution. Standalone `agent-detect` packages are deferred.
+- **`mise`**: Added as a supplemental documented channel. Current mise removed the `ubi:` backend, so the plan uses `github:` backend identifiers. The registry already has `gitleaks` and `sqlite`; the plan calls for testing backend options and documenting a full-feature `mise.toml` without claiming automatic dependency bundling.
+- **`pkgx`**: Added and deferred pending project adoption and a practical Desert Ant pantry recipe. The pantry has `sqlite.org` and `gitleaks.io`, but not `ai-export`, `agent-detect`, or `desertant`.
+
+The companion now includes the `.deb`/`.rpm`, `mise`, and `pkgx` requests.
+
+---
+
+# prompt: Desert Ant CLI issue 19
+
+``` json
+{ "harness": "opencode", "session": "ses_d80299ff2ffehATzOWOpuAM1pY", "message": "msg_2818ddc13001slNUBhQPRhp74A", "time": "2026-12-17T01:11:28.290Z" }
+```
+
+https://github.com/Desert-Ant-Labs/desert-ant-cli/issues/19 landed

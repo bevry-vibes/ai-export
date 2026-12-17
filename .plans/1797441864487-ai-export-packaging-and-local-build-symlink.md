@@ -27,7 +27,7 @@ This plan records the dependency facts, compares the channels, recommends a scop
 | `agent-detect` | Resolves harness, provider, and model identities. Detects the current session. | Yes. Most commands need it unless the user passes explicit session or harness options. | Single Zig binary. No required runtime dependency. Optional `sqlite3` enables live detection for Kilo, OpenCode, Copilot, Crush, Hermes, and MiniMax Code. Linux builds are static musl. |
 | `sqlite3` | Reads database-backed harness stores and supports session actions. | Yes. Missing `sqlite3` skips SQLite stores with a warning, or fails an action that needs them. | SQLite CLI 3.33 or newer is needed for `-json` output. Homebrew `sqlite` is keg-only on macOS. Scoop `main` has `sqlite` for 64bit and arm64. |
 | `gitleaks` | Redacts technical secrets such as API keys, tokens, and private keys. | Yes. Missing `gitleaks` fails redaction closed. | Static Go binary from v8.30.1. Release assets exist for macOS, Linux, and Windows on x86_64 and arm64. Homebrew core and Scoop `main` have `gitleaks`. |
-| `desertant` (or `da`) | Provides Desert Ant Redact and Title. Redact removes approved identity and financial categories. Title writes entry titles. | Yes for `companion` redaction and titles. Title absence warns and leaves headings untitled; missing Redact fails closed. | Desert Ant CLI v1.0.1 (core 7.0.0). Linux x86_64 and arm64 require glibc 2.35 or newer, libcurl, and a GCC 12 or newer `libstdc++`. macOS requires Apple silicon and macOS 14 or newer. Windows requires x64 and the Microsoft Visual C++ Redistributable. Release assets exist for those four combinations only. The official Homebrew tap is `desert-ant-labs/tap/desertant`. No Scoop manifest exists in the main bucket today. Model weights download on first use; they are not in the CLI archive. |
+| `desertant` (or `da`) | Provides Desert Ant Redact and Title. Redact removes approved identity and financial categories. Title writes entry titles. | Yes for `companion` redaction and titles. Title absence warns and leaves headings untitled; missing Redact fails closed. | Desert Ant CLI v1.0.3 (core 7.0.1). Linux x86_64 and arm64 require glibc 2.35 or newer, libcurl, and a GCC 12 or newer `libstdc++`. macOS requires Apple silicon and macOS 14 or newer. Windows requires x64 and the Microsoft Visual C++ Redistributable. Release assets exist for those four combinations only. The official Homebrew tap is `desert-ant-labs/tap/desertant`. The official Scoop bucket is `Desert-Ant-Labs/scoop-bucket`. Model weights download on first use; they are not in the CLI archive. |
 
 Additional observations:
 
@@ -36,7 +36,7 @@ Additional observations:
 - Harness CLIs and APIs for `noise delete` and `session delete` belong to the user's installed harnesses. A package cannot provide them.
 - `agent-detect` needs only `sqlite3` as an optional dependency for the full feature set. Its `index --web` action uses the platform URL opener (`xdg-open`, `open`, or `cmd start`); desktop systems already provide those openers.
 - The Linux `desertant` binary is dynamically linked to `libcurl`, `libstdc++`, `libgcc_s`, and glibc. It loads resource bundles and fonts relative to its executable. `ldd` on the local Fedora host also lists transitive libraries such as OpenSSL and nghttp2.
-- Desert Ant v1.0.1 release assets are `desertant-linux-x86_64.tar.gz` (35.3 MB), `desertant-linux-arm64.tar.gz` (33.8 MB), `desertant-darwin-arm64.tar.gz` (13.7 MB), `desertant-windows-x86_64.zip` (46.6 MB), `checksums.txt`, and `desertant.rb`. Unpacked Linux content is about 85 MB.
+- Desert Ant v1.0.3 release assets include `desertant-linux-x86_64.tar.gz`, `desertant-linux-arm64.tar.gz`, `desertant-darwin-arm64.tar.gz`, `desertant-windows-x86_64.zip`, `checksums.txt`, `desertant.rb`, and `desertant.json`. Unpacked Linux content is about 85 MB.
 - The `bevry-vibes` organisation has no `homebrew-tap` or `scoop-bucket` repository yet. Both packages need new repositories, or a different hosting choice.
 - Debian trixie provides `gitleaks` 8.16 and Debian sid provides 8.26. Fedora provides a `gitleaks` package. Distribution versions vary by release, and `agent-detect` and `desertant` are not distribution packages.
 
@@ -123,21 +123,29 @@ Limits:
 
 ### Windows Scoop for both tools
 
-Use a shared bucket repository, `bevry-vibes/scoop-bucket`, with manifests for `ai-export`, `agent-detect`, and `desertant`. The main bucket already provides `sqlite` and `gitleaks`; no copy of those manifests belongs in this bucket.
+Use a shared bucket repository, `bevry-vibes/scoop-bucket`, with manifests for `ai-export` and `agent-detect`. The main bucket already provides `sqlite` and `gitleaks`; no copy of those manifests belongs in this bucket.
 
-The manifests use `depends` so `scoop install ai-export` installs the complete dependency set:
+Upstream Scoop packaging landed on 2026-12-16. Desert Ant CLI issue [#19](https://github.com/Desert-Ant-Labs/desert-ant-cli/issues/19) closed with PR [#20](https://github.com/Desert-Ant-Labs/desert-ant-cli/pull/20). Release v1.0.3 attaches `desertant.json` beside `desertant.rb`, and the bucket repository [`Desert-Ant-Labs/scoop-bucket`](https://github.com/Desert-Ant-Labs/scoop-bucket) publishes the manifest:
 
-- `ai-export` depends on `sqlite`, `gitleaks`, `agent-detect`, and `desertant`.
+```powershell
+scoop bucket add desert-ant https://github.com/Desert-Ant-Labs/scoop-bucket
+scoop install desertant
+```
+
+The upstream manifest exposes `desertant` and `da` through `bin` aliases, keeps the zip together in Scoop's app folder, uses `checkver` and `autoupdate` with `checksums.txt`, suggests `extras/vcredist2022`, and hands `da update` and `da uninstall` to Scoop. Do not duplicate a `desertant` manifest in our bucket. Document the upstream bucket command as a prerequisite in our README and test dependency resolution against the upstream bucket.
+
+Our manifests use `depends` so `scoop install ai-export` installs the complete dependency set:
+
+- `ai-export` depends on `sqlite`, `gitleaks`, `agent-detect`, and `desertant` from the upstream bucket.
 - `agent-detect` depends on `sqlite`.
-- `desertant` downloads the upstream `desertant-windows-x86_64.zip`, exposes both `desertant` and `da` shims, and checks the upstream SHA-256.
 
-Each manifest uses architecture-specific URLs and hashes. The release assets have architecture names in their file names, so the manifest uses architecture-specific `bin` aliases to expose `ai-export` and `agent-detect`. Scoop resolves a plain dependency name across the installed buckets. Either document the required bucket alias and use qualified names such as `bevry/agent-detect`, or prove unqualified names resolve reliably with the documented bucket order. Choose the approach that a clean Windows test proves.
+Each manifest uses architecture-specific URLs and hashes. The release assets have architecture names in their file names, so the manifests use architecture-specific `bin` aliases to expose `ai-export` and `agent-detect`. Scoop resolves plain dependency names across installed buckets. Test the documented bucket setup and prefer qualified names such as `bevry/agent-detect` or `desert-ant/desertant` if they prove more reliable on a clean Windows machine.
 
 Limits:
 
-- **Windows ARM64 is not fully covered.** `ai-export`, `agent-detect`, `sqlite`, and `gitleaks` ship ARM64 binaries. Desert Ant ships only x86_64. On Windows 11 ARM64, Scoop falls back to the x64 architecture when a manifest has no arm64 entry, so x64 emulation may work. Windows 10 ARM64 does not have that x64 fallback. The existing Windows ARM64 support is build-only. Validate ARM64 on a real host or document reduced dependencies on ARM64.
-- **Visual C++ Redistributable.** Desert Ant needs the Microsoft Visual C++ Redistributable. Scoop does not have a vcredist manifest in `main` or `extras` today. Check for the runtime in `post_install` or document it as a prerequisite and add a clear error message.
-- **Scoop shims and resources.** Desert Ant loads resources beside its real executable. Scoop leaves the extracted files in the version directory and the shim launches the real executable, so verify `desertant mcp` and Title/Redact from a Scoop shim.
+- **Windows ARM64 is not fully covered.** `ai-export`, `agent-detect`, `sqlite`, and `gitleaks` ship ARM64 binaries. The upstream Desert Ant manifest has only a `64bit` entry. On Windows 11 ARM64, Scoop falls back to the x64 architecture when a manifest has no arm64 entry, so x64 emulation may work. Windows 10 ARM64 does not have that x64 fallback. The existing Windows ARM64 support is build-only. Validate ARM64 on a real host or document reduced dependencies on ARM64.
+- **Visual C++ Redistributable.** The upstream `desertant` manifest already includes a note and a `suggest` for `extras/vcredist2022`. Our README must repeat the `scoop bucket add extras` and `scoop install extras/vcredist2022` command, or the `winget` command, if the runtime is missing. Do not duplicate the check in our manifests.
+- **Scoop shims and resources.** The upstream release verify job tests the Scoop install, the `da` alias, and the ffmpeg smoke through the shim. Our clean install must still confirm `desertant --version` and `desertant mcp` from a Scoop shim on Windows x64.
 - **User-scope install.** Scoop installs per user and needs no administrator rights. That matches the raw binary install.
 
 ### Snap (stretch)
@@ -238,7 +246,7 @@ Both release workflows generate a `checksums.txt` asset that lists SHA-256 value
 Keep package manifests out of the source repositories. Use two shared repositories under `bevry-vibes`:
 
 - `homebrew-tap` with `Formula/ai-export.rb` and `Formula/agent-detect.rb`.
-- `scoop-bucket` with `bucket/ai-export.json`, `bucket/agent-detect.json`, and `bucket/desertant.json`.
+- `scoop-bucket` with `bucket/ai-export.json` and `bucket/agent-detect.json`. The `desertant` manifest lives in the upstream `Desert-Ant-Labs/scoop-bucket` repository and is documented as a prerequisite.
 
 Use a scheduled and manually dispatchable update workflow in each package repository. The workflow reads the latest release tag and `checksums.txt` from the source repository, rewrites the formula or manifest, validates the result, and commits only when the version or checksum changes. This design needs no cross-repository personal access token. A release-triggered dispatch with a GitHub App or personal access token is faster, but it adds a secret and a release failure point. Start with the scheduled updater and add immediate dispatch only if release latency matters.
 
@@ -321,9 +329,9 @@ Update the tap README with the Homebrew 6 trust steps. Test the exact install pa
 
 `bucket/agent-detect.json` does the same for the two `agent-detect` Windows assets and depends on `sqlite`.
 
-`bucket/desertant.json` downloads the upstream `desertant-windows-x86_64.zip`, verifies the upstream SHA-256, exposes `desertant` and `da` shims, and documents the Visual C++ Redistributable requirement. Check whether the runtime is present in `post_install` and provide a clear message when it is missing.
+Do not add `bucket/desertant.json` to our bucket. The upstream `Desert-Ant-Labs/scoop-bucket` manifest ships with Desert Ant v1.0.3 and already handles the zip layout, `desertant` and `da` shims, `extras/vcredist2022` suggestion, checksums, and `da update` and `da uninstall` handoff. Verify the upstream manifest version before release tests and keep our README command in sync with upstream's README.
 
-Update the bucket README with the bucket add command, the required alias if qualified dependencies are used, and the ARM64 limitation. Test a clean install on Windows x64: install the manifest, confirm all shims resolve through `Get-Command`, run `--version` and `agent-detect identify --help`, and confirm `desertant` starts.
+Update our bucket README with the upstream bucket command (`scoop bucket add desert-ant https://github.com/Desert-Ant-Labs/scoop-bucket`), the extras bucket command for the Visual C++ Redistributable when needed, the required alias if qualified dependencies are used, and the ARM64 limitation. Test a clean install on Windows x64 with both our bucket and the upstream `desert-ant` bucket: install the manifest, confirm all shims resolve through `Get-Command`, run `--version` and `agent-detect identify --help`, and confirm `desertant` starts and `da --version` works. Confirm that `scoop uninstall desertant` leaves our `ai-export` install intact, or record the dependency limit if Scoop blocks it.
 
 ### 7. `agent-detect` scope
 
@@ -362,7 +370,7 @@ After the main channels pass their clean-install tests:
 
 1. Implement and test the local build symlink in `ai-export` and `agent-detect`.
 2. Add `checksums.txt` generation to both release workflows.
-3. Create the Homebrew tap and Scoop bucket repositories, add the formulae and manifests, and test clean installs.
+3. Create the Homebrew tap and our Scoop bucket repository, add the formulae and manifests, and test clean installs with the upstream `desert-ant` Scoop bucket.
 4. Add the AppImage dependency pin manifest, build script, release assets, and smoke tests.
 5. Reuse the Linux dependency stage to build `.deb` and `.rpm` release assets, add metadata checks, and test clean container installs.
 6. Test and document the `mise` backend identifiers and full-feature `mise.toml` examples for both tools. Record the `pkgx` defer decision.
@@ -374,7 +382,7 @@ After the main channels pass their clean-install tests:
 - On Linux x86_64 and aarch64, build both AppImages from clean checkouts. Confirm both files run `--version`, `--help`, and the extracted dependency commands. Confirm the AppImage runs with `--appimage-extract-and-run` when FUSE is absent. Confirm `ai-export companion` works with a sample input using the bundled dependencies, including first-use model handling or a documented prewarm step.
 - Build `ai-export` `.deb` and `.rpm` packages from the same Linux stage. Install them in clean Debian 12 or newer, Ubuntu 22.04 or newer, and Fedora 41 or newer containers for both supported architectures. Confirm `apt install ./...deb` and `dnf install ./...rpm` work, every bundled tool reports its pinned version, `ai-export` runs as a normal user, and uninstall removes the package files.
 - On macOS arm64, install from the Homebrew tap with a clean Homebrew prefix. Confirm `ai-export`, `agent-detect`, `sqlite3`, `gitleaks`, and `desertant` resolve through the wrappers. On Intel macOS, confirm the formula installs, `ai-export` runs, and the `caveats` explain that redaction needs Desert Ant.
-- On Windows x64, install the Scoop manifests in a clean environment. Confirm dependency shims, `--version`, `agent-detect identify --help`, and `desertant --version`. Test Windows ARM64 manually or record the reduced dependency set.
+- On Windows x64, install the Scoop manifests in a clean environment with the upstream `desert-ant` bucket and, when needed, the `extras` bucket. Confirm dependency shims, `--version`, `agent-detect identify --help`, `desertant --version`, and `da --version`. Confirm the README matches the current upstream bucket install commands. Test Windows ARM64 manually or record the reduced dependency set.
 - In clean shells on Linux, macOS, and supported Windows environments, run the README `mise` commands for both tools and the full-feature `mise.toml` example. Confirm asset selection, checksum verification, `ai-export --version`, `agent-detect --version`, and that every required runtime tool resolves on `PATH`. Confirm the documented system package fallback where a `mise` backend is unavailable.
 - `pkgx` has no verification step in this scope because no package is produced. Revisit the checks when a pantry recipe is proposed.
 - Run the README install commands verbatim for every channel. Check that checksums match the published assets.
@@ -388,7 +396,7 @@ After the main channels pass their clean-install tests:
 - **Linux package distribution and updates.** `.deb` and `.rpm` need per-format metadata, container install tests, and possibly signed apt and dnf repositories before they can provide automatic upgrades. Start with release assets and manual install commands. Do not rely on distribution `gitleaks` versions without a tested minimum. Keep the AppImage and raw binaries as the portable Linux options.
 - **Supplemental channel churn.** mise changed backends from `ubi:` to `github:` and the registry is curated. Test the documented commands against a recent mise release and avoid depending on a shorthand the registry does not carry. pkgx pantry acceptance and build recipes depend on project adoption and Desert Ant packaging feasibility. Keep both channels outside the full-feature guarantees until they are tested and packaged.
 - **Homebrew 6 trust and cross-tap dependencies.** Test the exact install flow in CI and document `brew trust` commands. Consider trusting only the project tap or distributing a copy of the Desert Ant formula only if the official tap flow is too fragile.
-- **Scoop bucket resolution and architecture.** Test the documented bucket alias and dependency names in a clean Windows environment. Keep architecture-specific URLs and shims.
+- **Scoop bucket resolution and architecture.** Our dependencies span `main`, the upstream `desert-ant` bucket, and our bucket. Test the documented bucket alias and dependency names in a clean Windows environment. Keep architecture-specific URLs and shims, and do not fork or duplicate the upstream `desertant` manifest.
 - **Build side effects.** The symlink step writes outside the repository. Keep it to the default native install step, never overwrite an existing entry, and keep the Windows privilege failure non-fatal with a clear message.
 - **AppImage portability.** Desert Ant raises the glibc floor and needs dynamic libraries. Bundle a private non-glibc library closure, test on the oldest supported distribution, and document the musl fallback.
 - **Model downloads at first use.** Do not imply that the package preloads model weights. Document network and cache requirements, and test the warning path when models are unavailable.
