@@ -1,10 +1,8 @@
 #!/usr/bin/env pwsh
 # scripts/zig.ps1 — run the repo's pinned Zig toolchain.
 #
-# The version comes from `minimum_zig_version` in build.zig.zon (the same field
-# CI's setup-zig reads). On first use the matching compiler is downloaded into
-# the gitignored vendor/zig/<version>/<platform>/ directory and every later run
-# reuses it, so local builds and CI always run the same Zig.
+# The version comes from `minimum_zig_version` in build.zig.zon (the same field CI's setup-zig reads).
+# On first use the matching compiler is downloaded into the gitignored vendor/zig/<version>/<platform>/ directory and every later run reuses it, so local builds and CI always run the same Zig.
 #
 # Usage:
 #   ./scripts/zig build
