@@ -38,7 +38,19 @@ pub const file_specs = [_]FileSpec{
     .{ .harness = "claude", .paths = &.{.{ .location = .home, .relative = ".claude/projects" }}, .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "pi", .paths = &.{.{ .location = .home, .relative = ".pi/agent/sessions" }}, .suffix = ".jsonl", .jsonl = true },
     .{ .harness = "qwen", .paths = &.{.{ .location = .home, .relative = ".qwen/projects" }}, .suffix = ".jsonl", .jsonl = true },
-    .{ .harness = "reasonix", .paths = &.{.{ .location = .home, .relative = ".reasonix/projects" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "kimi-code", .paths = &.{.{ .location = .home, .relative = ".kimi-code/sessions" }}, .suffix = "wire.jsonl", .jsonl = true },
+    .{ .harness = "omp", .paths = &.{.{ .location = .home, .relative = ".omp/agent/sessions" }}, .suffix = ".jsonl", .jsonl = true },
+    .{ .harness = "vibe", .paths = &.{.{ .location = .home, .relative = ".vibe/logs/session" }}, .suffix = "messages.jsonl", .jsonl = true },
+    .{
+        .harness = "reasonix",
+        .paths = &.{
+            .{ .os = .macos, .location = .home, .relative = ".reasonix/projects" },
+            .{ .os = .linux, .location = .home, .relative = ".reasonix/projects" },
+            .{ .os = .windows, .location = .app_data, .relative = "reasonix/projects" },
+        },
+        .suffix = ".jsonl",
+        .jsonl = true,
+    },
 };
 
 pub const SqlSpec = struct {
@@ -591,6 +603,320 @@ fn freehandMeta(a: std.mem.Allocator, io: std.Io, transcript_path: []const u8) F
     return out;
 }
 
+const FileMeta = struct {
+    id: []const u8 = "",
+    title: []const u8 = "",
+    cwd: []const u8 = "",
+    provider: []const u8 = "",
+    model: []const u8 = "",
+    time: []const u8 = "",
+    fallback: []const u8 = "",
+    team: []const u8 = "",
+};
+
+fn nonEmpty(text: []const u8) bool {
+    return std.mem.trim(u8, text, " \t\r\n").len > 0;
+}
+
+fn firstString(obj: std.json.ObjectMap, keys: []const []const u8) []const u8 {
+    for (keys) |key| {
+        if (model.jstr(obj, key)) |value| return value;
+    }
+    return "";
+}
+
+fn jsonText(a: std.mem.Allocator, value: std.json.Value) ?[]const u8 {
+    return switch (value) {
+        .string => |text| text,
+        .integer => |number| std.fmt.allocPrint(a, "{d}", .{number}) catch null,
+        .float => |number| std.fmt.allocPrint(a, "{d}", .{number}) catch null,
+        else => null,
+    };
+}
+
+fn appendTextMessage(
+    a: std.mem.Allocator,
+    out: *std.ArrayList(Message),
+    role: []const u8,
+    text: []const u8,
+    id: []const u8,
+    time: []const u8,
+    provider: []const u8,
+    model_name: []const u8,
+    update: bool,
+) !void {
+    if (text.len == 0) return;
+    var content = text;
+    if (std.mem.eql(u8, role, "user")) content = try normalize.cleanUserText(a, text);
+    if (content.len == 0) return;
+    const is_context = std.mem.eql(u8, role, "user") and
+        (std.mem.indexOf(u8, content, "<environment_context>") != null or std.mem.indexOf(u8, content, "<INSTRUCTIONS>") != null);
+    try out.append(a, .{
+        .id = id,
+        .role = role,
+        .content = content,
+        .time = time,
+        .provider = provider,
+        .model = model_name,
+        .update = update,
+        .context = is_context,
+    });
+}
+
+fn splitProviderModel(raw: []const u8) model.ModelPair {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    if (trimmed.len == 0) return .{};
+    if (std.mem.indexOfScalar(u8, trimmed, '/')) |slash| {
+        return .{ .provider = trimmed[0..slash], .model = trimmed[slash + 1 ..] };
+    }
+    return .{ .model = trimmed };
+}
+
+fn isUpdateReason(reason: []const u8) bool {
+    const markers = [_][]const u8{ "tool_use", "toolUse", "error", "interrupted", "aborted" };
+    for (markers) |marker| {
+        if (std.mem.eql(u8, reason, marker)) return true;
+    }
+    return false;
+}
+
+fn readJsonObject(a: std.mem.Allocator, io: std.Io, path: []const u8) ?std.json.ObjectMap {
+    const bytes = readBounded(a, io, path, 1 << 20) catch return null;
+    const value = parseJson(a, bytes) orelse return null;
+    return if (value == .object) value.object else null;
+}
+
+fn isInjectedRow(obj: std.json.ObjectMap) bool {
+    if (obj.get("injected")) |value| return value == .bool and value.bool;
+    return false;
+}
+
+const KimiStep = struct {
+    uuid: []const u8,
+    key: []const u8 = "",
+    provider: []const u8 = "",
+    model: []const u8 = "",
+    text: std.ArrayList(u8) = .empty,
+    ended: bool = false,
+};
+
+fn findKimiStep(steps: []KimiStep, uuid: []const u8) ?usize {
+    for (steps, 0..) |step, i| {
+        if (std.mem.eql(u8, step.uuid, uuid)) return i;
+    }
+    return null;
+}
+
+fn kimiTurnKey(a: std.mem.Allocator, event: std.json.ObjectMap) ?[]const u8 {
+    const turn_value = event.get("turnId") orelse return null;
+    const step_value = event.get("step") orelse return null;
+    const turn = jsonText(a, turn_value) orelse return null;
+    const step = jsonText(a, step_value) orelse return null;
+    return std.fmt.allocPrint(a, "{s}.{s}", .{ turn, step }) catch null;
+}
+
+fn parseKimi(a: std.mem.Allocator, io: std.Io, path: []const u8, bytes: []const u8, messages: *std.ArrayList(Message), attachments: *std.ArrayList(Attachment), meta: *FileMeta) !void {
+    const agent_dir = std.fs.path.dirname(path) orelse "";
+    const agents_dir = std.fs.path.dirname(agent_dir) orelse "";
+    const session_dir = std.fs.path.dirname(agents_dir) orelse "";
+    const dir_name = std.fs.path.basename(session_dir);
+    if (dir_name.len > 0) {
+        meta.fallback = try a.dupe(u8, dir_name);
+        meta.id = meta.fallback;
+    }
+    if (session_dir.len > 0) {
+        const state_path = try std.fmt.allocPrint(a, "{s}/state.json", .{session_dir});
+        if (readJsonObject(a, io, state_path)) |state| {
+            const state_id = model.jstr(state, "id") orelse "";
+            if (state_id.len > 0) meta.id = try a.dupe(u8, state_id);
+            const state_title = model.jstr(state, "title") orelse "";
+            if (nonEmpty(state_title)) meta.title = try a.dupe(u8, state_title);
+            const state_cwd = firstString(state, &.{ "cwd", "workDir" });
+            if (state_cwd.len > 0) meta.cwd = try a.dupe(u8, state_cwd);
+            const created = model.firstTime(state);
+            if (created.len > 0) meta.time = created;
+        }
+    }
+
+    var steps: std.ArrayList(KimiStep) = .empty;
+    var lines = std.mem.splitScalar(u8, bytes, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \r\t");
+        if (trimmed.len == 0) continue;
+        const value = parseJson(a, trimmed) orelse continue;
+        try normalize.collectAttachments(a, value, attachments, 0);
+        if (value != .object) continue;
+        const obj = value.object;
+        const kind = model.jstr(obj, "type") orelse "";
+        const time = model.firstTime(obj);
+        if (std.mem.eql(u8, kind, "llm.request")) {
+            const provider = model.jstr(obj, "provider") orelse "";
+            const model_name = model.jstr(obj, "model") orelse "";
+            if (meta.provider.len == 0 and provider.len > 0) meta.provider = try a.dupe(u8, provider);
+            if (meta.model.len == 0 and model_name.len > 0) meta.model = try a.dupe(u8, model_name);
+            if (model.jstr(obj, "turnStep")) |turn_step| {
+                var i = steps.items.len;
+                while (i > 0) {
+                    i -= 1;
+                    if (!steps.items[i].ended and std.mem.eql(u8, steps.items[i].key, turn_step)) {
+                        steps.items[i].provider = try a.dupe(u8, provider);
+                        steps.items[i].model = try a.dupe(u8, model_name);
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if (std.mem.eql(u8, kind, "context.append_message")) {
+            const msg_value = obj.get("message") orelse continue;
+            if (msg_value != .object) continue;
+            const msg = msg_value.object;
+            const raw_role = model.jstr(msg, "role") orelse "";
+            if (!std.mem.eql(u8, raw_role, "user")) continue;
+            const origin_value = msg.get("origin") orelse continue;
+            if (origin_value != .object) continue;
+            const origin_kind = model.jstr(origin_value.object, "kind") orelse "";
+            if (!std.mem.eql(u8, origin_kind, "user")) continue;
+            const body = msg.get("content") orelse continue;
+            const text = try normalize.contentText(a, body, 0);
+            const id = model.messageId(a, msg);
+            try appendTextMessage(a, messages, "user", text, id, time, "", "", false);
+            continue;
+        }
+        if (std.mem.eql(u8, kind, "context.append_loop_event")) {
+            const event_value = obj.get("event") orelse continue;
+            if (event_value != .object) continue;
+            const event = event_value.object;
+            const event_type = model.jstr(event, "type") orelse "";
+            if (std.mem.eql(u8, event_type, "step.begin")) {
+                const uuid = model.jstr(event, "uuid") orelse "";
+                if (uuid.len == 0) continue;
+                const key = kimiTurnKey(a, event) orelse "";
+                try steps.append(a, .{ .uuid = try a.dupe(u8, uuid), .key = key });
+                continue;
+            }
+            if (std.mem.eql(u8, event_type, "content.part")) {
+                const step_uuid = model.jstr(event, "stepUuid") orelse continue;
+                const part_value = event.get("part") orelse continue;
+                if (part_value != .object) continue;
+                const part = part_value.object;
+                const part_type = model.jstr(part, "type") orelse "";
+                if (!std.mem.eql(u8, part_type, "text")) continue;
+                const text = model.jstr(part, "text") orelse continue;
+                if (text.len == 0) continue;
+                if (findKimiStep(steps.items, step_uuid)) |idx| {
+                    if (steps.items[idx].text.items.len > 0) try steps.items[idx].text.append(a, '\n');
+                    try steps.items[idx].text.appendSlice(a, text);
+                }
+                continue;
+            }
+            if (std.mem.eql(u8, event_type, "step.end")) {
+                const uuid = model.jstr(event, "uuid") orelse "";
+                const idx = findKimiStep(steps.items, uuid) orelse continue;
+                steps.items[idx].ended = true;
+                if (steps.items[idx].text.items.len == 0) continue;
+                const finish = model.jstr(event, "finishReason") orelse "";
+                const message_id = if (model.jstr(event, "messageId")) |mid| (if (mid.len > 0) mid else uuid) else uuid;
+                try appendTextMessage(a, messages, "assistant", try a.dupe(u8, steps.items[idx].text.items), message_id, time, steps.items[idx].provider, steps.items[idx].model, isUpdateReason(finish));
+                continue;
+            }
+        }
+    }
+}
+
+fn parseOmp(a: std.mem.Allocator, bytes: []const u8, messages: *std.ArrayList(Message), attachments: *std.ArrayList(Attachment), meta: *FileMeta) !void {
+    var session_id: []const u8 = "";
+    var session_time: []const u8 = "";
+    var session_cwd: []const u8 = "";
+    var latest_title: []const u8 = "";
+    var fallback_provider: []const u8 = "";
+    var fallback_model: []const u8 = "";
+    var first_mc_provider: []const u8 = "";
+    var first_mc_model: []const u8 = "";
+    var session_provider: []const u8 = "";
+    var session_model: []const u8 = "";
+
+    var lines = std.mem.splitScalar(u8, bytes, '\n');
+    while (lines.next()) |line| {
+        const trimmed = std.mem.trim(u8, line, " \r\t");
+        if (trimmed.len == 0) continue;
+        const value = parseJson(a, trimmed) orelse continue;
+        try normalize.collectAttachments(a, value, attachments, 0);
+        if (value != .object) continue;
+        const obj = value.object;
+        const kind = model.jstr(obj, "type") orelse "";
+        if (std.mem.eql(u8, kind, "session")) {
+            const id = model.jstr(obj, "id") orelse "";
+            if (session_id.len == 0 and id.len > 0) session_id = try a.dupe(u8, id);
+            const timestamp = model.jstr(obj, "timestamp") orelse "";
+            if (session_time.len == 0 and timestamp.len > 0) session_time = try a.dupe(u8, timestamp);
+            const cwd = model.jstr(obj, "cwd") orelse "";
+            if (session_cwd.len == 0 and cwd.len > 0) session_cwd = try a.dupe(u8, cwd);
+            const title = model.jstr(obj, "title") orelse "";
+            if (nonEmpty(title)) latest_title = try a.dupe(u8, title);
+            continue;
+        }
+        if (std.mem.eql(u8, kind, "title") or std.mem.eql(u8, kind, "title_change")) {
+            const title = model.jstr(obj, "title") orelse "";
+            if (nonEmpty(title)) latest_title = try a.dupe(u8, title);
+            continue;
+        }
+        if (std.mem.eql(u8, kind, "model_change")) {
+            const raw_model = model.jstr(obj, "model") orelse "";
+            if (nonEmpty(raw_model)) {
+                const pair = splitProviderModel(raw_model);
+                fallback_provider = try a.dupe(u8, pair.provider);
+                fallback_model = try a.dupe(u8, pair.model);
+                if (first_mc_provider.len == 0 and first_mc_model.len == 0) {
+                    first_mc_provider = fallback_provider;
+                    first_mc_model = fallback_model;
+                }
+            }
+            continue;
+        }
+        if (!std.mem.eql(u8, kind, "message")) continue;
+        const msg_value = obj.get("message") orelse continue;
+        if (msg_value != .object) continue;
+        const msg = msg_value.object;
+        const role = model.jstr(msg, "role") orelse "";
+        if (!std.mem.eql(u8, role, "user") and !std.mem.eql(u8, role, "assistant")) continue;
+        var body = msg.get("content");
+        if (body == null) body = msg.get("text");
+        const body_value = body orelse continue;
+        const text = try normalize.contentText(a, body_value, 0);
+        if (text.len == 0) continue;
+        var provider: []const u8 = "";
+        var model_name: []const u8 = "";
+        if (std.mem.eql(u8, role, "assistant")) {
+            const inner_provider = model.jstr(msg, "provider") orelse "";
+            const inner_model = model.jstr(msg, "model") orelse "";
+            provider = if (inner_provider.len > 0) inner_provider else fallback_provider;
+            model_name = if (inner_model.len > 0) inner_model else fallback_model;
+            if (session_provider.len == 0 and session_model.len == 0 and (provider.len > 0 or model_name.len > 0)) {
+                session_provider = try a.dupe(u8, provider);
+                session_model = try a.dupe(u8, model_name);
+            }
+        }
+        var time = model.jstr(obj, "timestamp") orelse "";
+        if (time.len == 0) time = model.firstTime(msg);
+        const id = model.messageId(a, obj);
+        const update = std.mem.eql(u8, role, "assistant") and normalize.isUpdateValue(msg_value, 0);
+        try appendTextMessage(a, messages, role, text, id, time, provider, model_name, update);
+    }
+
+    if (session_id.len > 0) {
+        meta.id = session_id;
+        meta.fallback = try a.dupe(u8, session_id);
+    }
+    if (latest_title.len > 0) meta.title = latest_title;
+    if (session_cwd.len > 0) meta.cwd = session_cwd;
+    if (session_time.len > 0) meta.time = session_time;
+    const final_provider = if (session_provider.len > 0) session_provider else first_mc_provider;
+    const final_model = if (session_model.len > 0) session_model else first_mc_model;
+    if (final_provider.len > 0) meta.provider = final_provider;
+    if (final_model.len > 0) meta.model = final_model;
+}
+
 fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u8, out: *std.ArrayList(Session), stats: *Stats, select: ?Select) !void {
     stats.scanned += 1;
     var bytes = readBounded(a, io, path, 64 << 20) catch {
@@ -608,6 +934,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
     var messages: std.ArrayList(Message) = .empty;
     var attachments: std.ArrayList(Attachment) = .empty;
     var meta: ?std.json.ObjectMap = null;
+    var custom = FileMeta{};
     var time_raw: []const u8 = "";
     // Last resort for stores without a timestamp field: the file's own mtime keeps each session on its own date instead of collapsing onto "now".
     if (std.Io.Dir.cwd().statFile(io, path, .{})) |st| {
@@ -622,18 +949,78 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         return;
     }
 
-    if (spec.jsonl) {
+    if (std.mem.eql(u8, spec.harness, "kimi-code")) {
+        try parseKimi(a, io, path, bytes, &messages, &attachments, &custom);
+    } else if (std.mem.eql(u8, spec.harness, "omp")) {
+        try parseOmp(a, bytes, &messages, &attachments, &custom);
+    } else if (spec.jsonl) {
+        const is_vibe = std.mem.eql(u8, spec.harness, "vibe");
+        const is_reasonix = std.mem.eql(u8, spec.harness, "reasonix");
+        var vibe_start_time: []const u8 = "";
+        if (is_vibe) {
+            const dir = std.fs.path.dirname(path) orelse "";
+            const dir_name = std.fs.path.basename(dir);
+            if (dir_name.len > 0) {
+                custom.fallback = try a.dupe(u8, dir_name);
+                custom.id = custom.fallback;
+            }
+            if (dir.len > 0) {
+                const vibe_meta_path = try std.fmt.allocPrint(a, "{s}/meta.json", .{dir});
+                if (readJsonObject(a, io, vibe_meta_path)) |vm| {
+                    const sid = firstString(vm, &.{ "session_id", "id" });
+                    if (sid.len > 0) custom.id = try a.dupe(u8, sid);
+                    const vibe_title = model.jstr(vm, "title") orelse "";
+                    if (nonEmpty(vibe_title)) custom.title = try a.dupe(u8, vibe_title);
+                    var vibe_cwd: []const u8 = "";
+                    if (vm.get("environment")) |env_value| {
+                        if (env_value == .object) vibe_cwd = model.jstr(env_value.object, "working_directory") orelse "";
+                    }
+                    if (vibe_cwd.len == 0) vibe_cwd = firstString(vm, &.{ "origin_directory", "cwd" });
+                    if (vibe_cwd.len > 0) custom.cwd = try a.dupe(u8, vibe_cwd);
+                    const start_time = firstString(vm, &.{ "start_time", "started_at" });
+                    if (start_time.len > 0) {
+                        vibe_start_time = try a.dupe(u8, start_time);
+                        custom.time = vibe_start_time;
+                    }
+                }
+            }
+        }
+        if (is_reasonix) {
+            const meta_path = try std.fmt.allocPrint(a, "{s}.meta", .{path});
+            if (readJsonObject(a, io, meta_path)) |rm| {
+                const meta_id = model.jstr(rm, "id") orelse "";
+                if (meta_id.len > 0) {
+                    custom.id = try a.dupe(u8, meta_id);
+                    custom.fallback = custom.id;
+                }
+                const created = firstString(rm, &.{ "created_at", "createdAt" });
+                if (created.len > 0) custom.time = try a.dupe(u8, created);
+                const raw_model = model.jstr(rm, "model") orelse "";
+                if (nonEmpty(raw_model)) {
+                    const pair = splitProviderModel(raw_model);
+                    if (pair.provider.len > 0) custom.provider = try a.dupe(u8, pair.provider);
+                    if (pair.model.len > 0) custom.model = try a.dupe(u8, pair.model);
+                }
+                const preview = model.jstr(rm, "preview") orelse "";
+                if (nonEmpty(preview)) custom.fallback = try a.dupe(u8, preview);
+            }
+        }
         var lines = std.mem.splitScalar(u8, bytes, '\n');
         while (lines.next()) |line| {
             const trimmed = std.mem.trim(u8, line, " \r\t");
             if (trimmed.len == 0) continue;
             const value = parseJson(a, trimmed) orelse continue;
             if (value == .object) {
+                if (is_vibe and isInjectedRow(value.object)) continue;
                 if (time_raw.len == 0) time_raw = model.firstTime(value.object);
                 // JSONL stores (codex, claude, ...) put the session id, cwd and model in a header record; capture the first one.
                 if (meta == null and isSessionMeta(value.object)) meta = value.object;
             }
+            const before = messages.items.len;
             try normalize.collectMessages(a, value, &messages, 0);
+            if (is_vibe and vibe_start_time.len > 0) {
+                for (messages.items[before..]) |*message| message.time = vibe_start_time;
+            }
             try normalize.collectAttachments(a, value, &attachments, 0);
         }
     } else {
@@ -662,18 +1049,34 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         }
     }
 
+    if (custom.time.len > 0) time_raw = custom.time;
     if (messages.items.len == 0) {
         stats.skipped += 1;
         return;
     }
-    const fallback = std.fs.path.stem(std.fs.path.basename(path));
-    const declared_title = if (meta) |obj| model.titleOf(obj) else "";
-    const session_id = if (fh_meta.id.len > 0) fh_meta.id else if (meta) |obj| model.idOf(obj) else "";
+    const default_fallback = std.fs.path.stem(std.fs.path.basename(path));
+    const fallback = if (custom.fallback.len > 0) custom.fallback else default_fallback;
+    const declared_title = if (custom.title.len > 0)
+        custom.title
+    else if (meta) |obj|
+        model.titleOf(obj)
+    else
+        "";
+    const session_id = if (custom.id.len > 0)
+        custom.id
+    else if (fh_meta.id.len > 0)
+        fh_meta.id
+    else if (meta) |obj|
+        model.idOf(obj)
+    else
+        "";
     const title = if (declared_title.len > 0)
         try a.dupe(u8, declared_title)
     else
         try titleFromMessages(a, messages.items, fallback);
-    const provider = if (fh_meta.provider.len > 0)
+    const provider = if (custom.provider.len > 0)
+        custom.provider
+    else if (fh_meta.provider.len > 0)
         fh_meta.provider
     else if (meta) |obj|
         (model.nestedString(obj, "provider") orelse
@@ -681,13 +1084,22 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
             model.nestedString(obj, "providerID") orelse "")
     else
         "";
-    const model_name = if (fh_meta.model.len > 0)
+    const model_name = if (custom.model.len > 0)
+        custom.model
+    else if (fh_meta.model.len > 0)
         fh_meta.model
     else if (meta) |obj|
         (model.nestedString(obj, "model") orelse model.nestedString(obj, "modelID") orelse "")
     else
         "";
-    const cwd = if (fh_meta.cwd.len > 0) fh_meta.cwd else if (meta) |obj| (model.nestedString(obj, "cwd") orelse "") else "";
+    const cwd = if (custom.cwd.len > 0)
+        custom.cwd
+    else if (fh_meta.cwd.len > 0)
+        fh_meta.cwd
+    else if (meta) |obj|
+        (model.nestedString(obj, "cwd") orelse "")
+    else
+        "";
     const final_id = try a.dupe(u8, if (session_id.len > 0) session_id else fallback);
     const final_cwd = try a.dupe(u8, cwd);
     if (!matchesSelect(a, select, final_id, final_cwd)) return;
@@ -699,7 +1111,7 @@ fn collectFile(a: std.mem.Allocator, io: std.Io, spec: FileSpec, path: []const u
         .provider = try a.dupe(u8, provider),
         .model = try a.dupe(u8, model_name),
         .cwd = final_cwd,
-        .team = if (meta) |obj| (model.jstr(obj, "team_name") orelse "") else "",
+        .team = if (custom.team.len > 0) custom.team else if (meta) |obj| (model.jstr(obj, "team_name") orelse "") else "",
         .source_path = try a.dupe(u8, path),
         .messages = try messages.toOwnedSlice(a),
         .attachments = try attachments.toOwnedSlice(a),
@@ -718,12 +1130,18 @@ fn walkDir(a: std.mem.Allocator, io: std.Io, path: []const u8, spec: FileSpec, o
                 // Qwen stores each delegated agent under `subagents/<parent-session-id>/`; importing it would create a second file with the parent's session id.
                 // The `chats/` file is the authoritative transcript.
                 if (std.mem.eql(u8, spec.harness, "qwen") and std.mem.eql(u8, entry.name, "subagents")) continue;
+                // Kimi keeps per-agent wires under `agents/<agent>/wire.jsonl`; only the main agent is the user transcript.
+                if (std.mem.eql(u8, spec.harness, "kimi-code") and
+                    std.mem.eql(u8, std.fs.path.basename(path), "agents") and !std.mem.eql(u8, entry.name, "main")) continue;
                 walkDir(a, io, child, spec, out, stats, select);
             },
             .file => {
                 // Cline's `*.messages.json` is the message body of the companion session `*.json`; importing both duplicates it and loses the richer session metadata.
                 if (std.mem.eql(u8, spec.harness, "cline") and
                     (std.mem.endsWith(u8, entry.name, ".messages.json") or std.mem.endsWith(u8, entry.name, ".compaction.json"))) continue;
+                // OMP's advisor sidecars are not the user session; Reasonix's event snapshots are not the transcript.
+                if (std.mem.eql(u8, spec.harness, "omp") and std.mem.eql(u8, entry.name, "__advisor.jsonl")) continue;
+                if (std.mem.eql(u8, spec.harness, "reasonix") and std.mem.endsWith(u8, entry.name, ".events.jsonl")) continue;
                 if (std.mem.endsWith(u8, entry.name, spec.suffix)) {
                     collectFile(a, io, spec, child, out, stats, select) catch {
                         stats.failed += 1;

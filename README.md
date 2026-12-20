@@ -49,7 +49,7 @@ The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not
 
 **Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` uses a persistent `desertant mcp` session when available so each model loads once per command, and falls back to one-shot CLI calls otherwise. It finds `desertant` (or `da`) on `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex` and keep the Microsoft Visual C++ Redistributable installed.
 
-**Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Reasonix, Claude, AutoClaw, Freehand, Hermes, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
+**Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Kimi Code, OMP, Vibe, Reasonix, Claude, AutoClaw, Freehand, Hermes, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
 ### maintain plan companions
 

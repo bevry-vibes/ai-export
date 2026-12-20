@@ -333,6 +333,32 @@ test "collectMessages marks tool turns and errors as updates and strips Cline wr
     try testing.expectEqual(true, messages.items[3].update);
 }
 
+test "collectMessages handles camelCase blocks, tool_calls updates, and raw_content" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try parse(a,
+        \\{"messages":[
+        \\  {"role":"user","content":"wrapped prompt","raw_content":"plain prompt"},
+        \\  {"role":"assistant","content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"calling"},{"type":"toolCall","id":"t1","name":"bash"}],"stopReason":"toolUse"},
+        \\  {"role":"assistant","content":[{"type":"text","text":"failed"}],"stopReason":"aborted"},
+        \\  {"role":"assistant","content":"plain update","tool_calls":[{"id":"t2"}]}
+        \\]}
+    );
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 4), messages.items.len);
+    try testing.expectEqualStrings("user", messages.items[0].role);
+    try testing.expectEqualStrings("plain prompt", messages.items[0].content);
+    try testing.expectEqualStrings("assistant", messages.items[1].role);
+    try testing.expectEqualStrings("calling", messages.items[1].content);
+    try testing.expectEqual(true, messages.items[1].update);
+    try testing.expectEqualStrings("failed", messages.items[2].content);
+    try testing.expectEqual(true, messages.items[2].update);
+    try testing.expectEqualStrings("plain update", messages.items[3].content);
+    try testing.expectEqual(true, messages.items[3].update);
+}
+
 test "normalize strips system reminders and marks injected context" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

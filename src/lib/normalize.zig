@@ -32,9 +32,10 @@ fn appendText(a: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !
 fn isNonTextBlock(obj: std.json.ObjectMap) bool {
     const kind = model.jstr(obj, "type") orelse return false;
     const non_text = [_][]const u8{
-        "tool_result", "tool_use", "tool_call", "tool_calls",
-        "thinking", "redacted_thinking", "reasoning",
-        "image", "image_url", "audio", "file", "document",
+        "tool_result",       "tool_use",  "tool_call", "tool_calls",
+        "toolResult",        "toolUse",   "toolCall",  "thinking",
+        "redacted_thinking", "reasoning", "image",     "image_url",
+        "audio",             "file",      "document",
     };
     for (non_text) |name| {
         if (std.mem.eql(u8, kind, name)) return true;
@@ -83,16 +84,27 @@ fn providerOf(obj: std.json.ObjectMap) []const u8 {
 
 /// Structural markers that a stored message is an intermediate turn rather than an answer.
 /// Used by every harness whose transcript is JSON (cline, codex, claude, freehand, ...).
-fn isUpdateValue(value: std.json.Value, depth: u8) bool {
+pub fn isUpdateValue(value: std.json.Value, depth: u8) bool {
     if (depth > 24) return false;
     switch (value) {
         .array => |arr| {
             for (arr.items) |item| if (isUpdateValue(item, depth + 1)) return true;
         },
         .object => |obj| {
-            const kinds = [_][]const u8{ "tool_use", "tool_call", "tool_result", "tool", "patch", "toolRequest", "toolResponse", "error" };
+            const kinds = [_][]const u8{ "tool_use", "tool_call", "tool_result", "toolUse", "toolCall", "toolResult", "tool", "patch", "toolRequest", "toolResponse", "error" };
             if (model.jstr(obj, "type")) |kind| {
                 for (kinds) |marker| if (std.mem.eql(u8, kind, marker)) return true;
+            }
+            for ([_][]const u8{ "tool_calls", "toolCalls" }) |key| {
+                if (obj.get(key)) |calls| {
+                    if (calls == .array and calls.array.items.len > 0) return true;
+                }
+            }
+            for ([_][]const u8{ "stopReason", "finishReason", "finish_reason" }) |key| {
+                if (model.jstr(obj, key)) |reason| {
+                    const updates = [_][]const u8{ "toolUse", "tool_use", "error", "aborted", "interrupted" };
+                    for (updates) |marker| if (std.mem.eql(u8, reason, marker)) return true;
+                }
             }
             if (obj.get("metadata")) |md| {
                 if (md == .object) {
@@ -217,7 +229,11 @@ pub fn collectMessages(a: std.mem.Allocator, value: std.json.Value, out: *std.Ar
                 }
             }
             if (role) |r| {
-                var body = obj.get("content") orelse obj.get("message") orelse obj.get("text");
+                var body: ?std.json.Value = null;
+                if (obj.get("raw_content")) |raw| {
+                    if (raw == .string and std.mem.trim(u8, raw.string, " \t\r\n").len > 0) body = raw;
+                }
+                if (body == null) body = obj.get("content") orelse obj.get("message") orelse obj.get("text");
                 if (body == null) {
                     if (obj.get("payload")) |payload| {
                         if (payload == .object) body = payload.object.get("message") orelse payload.object.get("content");
