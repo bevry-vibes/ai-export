@@ -64,6 +64,33 @@ test "noise matches the normalized first user message" {
     try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
     messages[0] = .{ .role = "user", .content = "Run agent-detect-dev.exe fixtures capture in the current working directory" };
     try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "Reply with the single word OK" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "Reply with the single word: PONG" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+}
+
+test "noise export scan preserves update and context flags" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, "pi/json");
+    const output = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const doc =
+        \\{"session":{"id":"s1","harness":"pi","title":"t","stamp":"2026-01-01 00-00"},"messages":[
+        \\{"kind":"text","role":"user","time":"","provider":"","model":"","content":"run `agent-detect-dev.exe fixtures capture` in the current working directory","context":true},
+        \\{"kind":"text","role":"user","time":"","provider":"","model":"","content":"run `agent-detect-dev.exe fixtures capture` in the current working directory"},
+        \\{"kind":"text","role":"assistant","time":"","provider":"","model":"","content":"checking","update":true},
+        \\{"kind":"text","role":"assistant","time":"","provider":"","model":"","content":"checking again","update":true},
+        \\{"kind":"text","role":"assistant","time":"","provider":"","model":"","content":"done"}
+        \\]}
+    ;
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "pi/json/s1.json", .data = doc });
+    const entries = try prune.collectExport(a, std.testing.io, output, "pi");
+    try testing.expectEqual(@as(usize, 1), entries.items.len);
+    try testing.expectEqualStrings("s1", entries.items[0].id);
 }
 
 test "noise ignores a prompt that is not the first message" {
@@ -90,6 +117,32 @@ test "noise allows one distinct assistant response but not two" {
     two[1] = .{ .role = "assistant", .content = "pong" };
     two[2] = .{ .role = "assistant", .content = "something else" };
     try testing.expectEqual(@as(?[]const u8, null), noise.match(a, testSession("opencode", two)));
+}
+
+test "noise ignores context summaries and update turns" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 6);
+    messages[0] = .{ .role = "user", .content = "<environment_context>ignored preamble</environment_context>", .context = true };
+    messages[1] = .{ .role = "user", .content = "run `C:\\Users\\balup\\Projects\\vibes\\agent-detect\\zig-out\\bin\\agent-detect-dev.exe fixtures capture` in the current working directory and report the result" };
+    messages[2] = .{ .role = "assistant", .content = "checking the path", .update = true };
+    messages[3] = .{ .role = "assistant", .content = "running the command", .update = true };
+    messages[4] = .{ .role = "assistant", .content = "compacted context", .kind = .summary };
+    messages[5] = .{ .role = "assistant", .content = "The command succeeded." };
+    try testing.expect(noise.match(a, testSession("pi", messages)) != null);
+}
+
+test "noise ignores error and tool updates without counting them as responses" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 4);
+    messages[0] = .{ .role = "user", .content = "run `agent-detect-dev.exe fixtures capture` in the current working directory" };
+    messages[1] = .{ .role = "assistant", .content = "first error", .update = true };
+    messages[2] = .{ .role = "assistant", .content = "second error", .update = true };
+    messages[3] = .{ .role = "assistant", .content = "tool turn done", .update = true };
+    try testing.expect(noise.match(a, testSession("pi", messages)) != null);
 }
 
 test "list show commands and harness cwd" {

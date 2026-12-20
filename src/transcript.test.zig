@@ -310,6 +310,31 @@ test "writer skips unchanged sessions unless overwrite is yes" {
     try testing.expectEqual(@as(usize, 0), fourth.skipped);
 }
 
+test "writer json preserves update and context flags" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    const output = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const harnesses = [_][]const u8{"opencode"};
+    const messages = [_]model.Message{
+        .{ .role = "user", .content = "injected context", .context = true },
+        .{ .id = "msg_1", .role = "user", .content = "hello" },
+        .{ .id = "msg_2", .role = "assistant", .content = "checking", .update = true },
+        .{ .id = "msg_3", .role = "assistant", .content = "done" },
+    };
+    const session = testSession(&messages);
+    var writer = try render.Writer.init(a, io, output, .changed, "", &harnesses, null, false);
+    try writer.writeSession(session);
+    const stem = try render.sessionStem(a, session);
+    const json_path = try std.fs.path.join(a, &.{ output, "opencode", "json", try std.fmt.allocPrint(a, "{s}.json", .{stem}) });
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, json_path, a, @fromBackingInt(@intCast(@as(u64, 1 << 20))));
+    try testing.expect(std.mem.indexOf(u8, bytes, "\"update\": true") != null);
+    try testing.expect(std.mem.indexOf(u8, bytes, "\"context\": true") != null);
+}
+
 test "writer overwrite keeps unrelated files" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();

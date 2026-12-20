@@ -503,6 +503,8 @@ pub const Writer = struct {
             try put(a, &item, "provider", message.provider);
             try put(a, &item, "model", message.model);
             try put(a, &item, "content", message.content);
+            if (message.update) try item.put(a, "update", .{ .bool = true });
+            if (message.context) try item.put(a, "context", .{ .bool = true });
             try msg_array.append(.{ .object = item });
         }
         try root.put(a, "messages", .{ .array = msg_array });

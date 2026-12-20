@@ -18,7 +18,7 @@ const patterns = [_][]const u8{
     "agentdetectdevexe fixtures capture",
     "agentdetectexe fixtures capture",
     "reply with exactly",
-    "reply with thesingleword pong",
+    "reply with the single word",
 };
 const exact = [_][]const u8{"reply ok"};
 
@@ -61,13 +61,32 @@ fn normalized(a: std.mem.Allocator, text: []const u8) ![]u8 {
     return out.toOwnedSlice(a);
 }
 
-/// Match the first user message, then de-duplicate the remaining messages by
-/// normalized content. Noise has no response, or exactly one distinct one.
+fn isPrompt(message: model.Message) bool {
+    return std.mem.eql(u8, message.role, "user") and !message.context and !message.update and message.kind != .summary;
+}
+
+fn isResponse(message: model.Message) bool {
+    return std.mem.eql(u8, message.role, "assistant") and !message.context and !message.update and message.kind != .summary;
+}
+
+/// Match the first real prompt, then de-duplicate real responses by normalized
+/// content. Harness context entries, summaries, and intermediate updates are
+/// not prompts or answers and never count. Noise has no response, or exactly
+/// one distinct one.
 pub fn match(a: std.mem.Allocator, session: model.Session) ?[]const u8 {
     if (session.messages.len == 0) return null;
-    const first = session.messages[0];
-    if (!std.mem.eql(u8, first.role, "user")) return null;
-    const head = normalized(a, first.content) catch return null;
+
+    var first: ?model.Message = null;
+    for (session.messages) |message| {
+        if (isPrompt(message)) {
+            first = message;
+            break;
+        }
+        // A genuine response before any prompt is not a fixture/noise session.
+        if (isResponse(message)) return null;
+    }
+    const prompt = first orelse return null;
+    const head = normalized(a, prompt.content) catch return null;
 
     var found: ?[]const u8 = null;
     for (patterns) |pattern| {
@@ -89,8 +108,8 @@ pub fn match(a: std.mem.Allocator, session: model.Session) ?[]const u8 {
 
     var seen = std.StringHashMap(void).init(a);
     var responses: usize = 0;
-    for (session.messages[1..]) |message| {
-        if (!std.mem.eql(u8, message.role, "assistant")) continue;
+    for (session.messages) |message| {
+        if (!isResponse(message)) continue;
         const content = normalized(a, message.content) catch continue;
         if (content.len == 0) continue;
         const entry = seen.getOrPut(content) catch continue;

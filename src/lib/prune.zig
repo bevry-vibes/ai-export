@@ -9,7 +9,6 @@
 const std = @import("std");
 const model = @import("model.zig");
 const noise = @import("noise.zig");
-const normalize = @import("normalize.zig");
 const platform = @import("platform.zig");
 const readers = @import("readers.zig");
 const session_delete = @import("session_delete.zig");
@@ -161,6 +160,33 @@ fn collectExportDir(a: std.mem.Allocator, io: std.Io, root: []const u8, only: []
     }
 }
 
+/// Read the exported message shape directly so update/context flags survive;
+/// generic harness normalization would discard them and over-count updates as responses.
+fn exportMessages(a: std.mem.Allocator, value: std.json.Value) ![]model.Message {
+    if (value != .array) return &.{};
+    var out: std.ArrayList(model.Message) = .empty;
+    for (value.array.items) |item| {
+        if (item != .object) continue;
+        const obj = item.object;
+        const role = model.jstr(obj, "role") orelse continue;
+        if (!std.mem.eql(u8, role, "user") and !std.mem.eql(u8, role, "assistant")) continue;
+        const content = model.jstr(obj, "content") orelse continue;
+        const kind: model.MessageKind = if (model.jstr(obj, "kind")) |raw| (if (std.mem.eql(u8, raw, "summary")) .summary else .text) else .text;
+        try out.append(a, .{
+            .id = model.jstr(obj, "id") orelse "",
+            .kind = kind,
+            .role = role,
+            .content = content,
+            .time = model.jstr(obj, "time") orelse "",
+            .provider = model.jstr(obj, "provider") orelse "",
+            .model = model.jstr(obj, "model") orelse "",
+            .update = if (obj.get("update")) |flag| flag == .bool and flag.bool else false,
+            .context = if (obj.get("context")) |flag| flag == .bool and flag.bool else false,
+        });
+    }
+    return out.toOwnedSlice(a);
+}
+
 fn collectJsonDir(a: std.mem.Allocator, io: std.Io, path: []const u8, out: *std.ArrayList(ExportEntry)) !void {
     var dir = std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch return;
     defer dir.close(io);
@@ -176,15 +202,14 @@ fn collectJsonDir(a: std.mem.Allocator, io: std.Io, path: []const u8, out: *std.
         const id = model.jstr(info.object, "id") orelse continue;
         const harness = model.jstr(info.object, "harness") orelse continue;
         const messages_value = parsed.value.object.get("messages") orelse continue;
-        var messages: std.ArrayList(model.Message) = .empty;
-        normalize.collectMessages(a, messages_value, &messages, 0) catch continue;
+        const messages = try exportMessages(a, messages_value);
         const session = model.Session{
             .id = id,
             .harness = harness,
             .title = model.jstr(info.object, "title") orelse "",
             .stamp = model.jstr(info.object, "stamp") orelse "",
             .source_path = json_path,
-            .messages = messages.items,
+            .messages = messages,
         };
         const matched = noise.match(a, session) orelse continue;
         const sh = noise.shape(session);
