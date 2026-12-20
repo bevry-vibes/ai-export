@@ -30,6 +30,10 @@ fn appendText(a: std.mem.Allocator, out: *std.ArrayList(u8), text: []const u8) !
 /// array mixes text blocks with tool/thinking blocks. Those are not conversation text: skip
 /// them by block type so raw tool payloads and reasoning never reach transcripts or companions.
 fn isNonTextBlock(obj: std.json.ObjectMap) bool {
+    if (obj.get("functionCall") != null or obj.get("functionResponse") != null) return true;
+    if (obj.get("thought")) |value| {
+        if (value == .bool and value.bool) return true;
+    }
     const kind = model.jstr(obj, "type") orelse return false;
     const non_text = [_][]const u8{
         "tool_result",       "tool_use",  "tool_call", "tool_calls",
@@ -100,6 +104,8 @@ pub fn isUpdateValue(value: std.json.Value, depth: u8) bool {
                     if (calls == .array and calls.array.items.len > 0) return true;
                 }
             }
+            // Qwen/Gemini-style function calls and results are tool turns, not answers.
+            if (obj.get("functionCall") != null or obj.get("functionResponse") != null) return true;
             for ([_][]const u8{ "stopReason", "finishReason", "finish_reason" }) |key| {
                 if (model.jstr(obj, key)) |reason| {
                     const updates = [_][]const u8{ "toolUse", "tool_use", "error", "aborted", "interrupted" };

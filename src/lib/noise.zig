@@ -9,18 +9,24 @@
 const std = @import("std");
 const model = @import("model.zig");
 
-/// Patterns, already lowercased and stripped of punctuation so they match
-/// normalized message text.
-const patterns = [_][]const u8{
+/// Fixture-capture commands are exclusive to agent-detect; any matching
+/// session is noise regardless of how many progress or follow-up turns the
+/// harness recorded. The command prompt always starts with `run`.
+const fixture_patterns = [_][]const u8{
     "agentdetectdev fixtures capture",
     "agentdetect fixtures capture",
     // Windows command lines keep the executable suffix. Normalisation removes the dot, not the `exe`.
     "agentdetectdevexe fixtures capture",
     "agentdetectexe fixtures capture",
+};
+
+/// Repeated short probes can also appear in ordinary conversations, so those
+/// only qualify while they have no more than one distinct final response.
+const probe_patterns = [_][]const u8{
     "reply with exactly",
     "reply with the single word",
 };
-const exact = [_][]const u8{"reply ok"};
+const probe_exact = [_][]const u8{"reply ok"};
 
 pub const Shape = struct {
     messages: usize = 0,
@@ -87,17 +93,23 @@ pub fn match(a: std.mem.Allocator, session: model.Session) ?[]const u8 {
     }
     const prompt = first orelse return null;
     const head = normalized(a, prompt.content) catch return null;
+    const trimmed = std.mem.trim(u8, head, " ");
+
+    if (std.mem.startsWith(u8, trimmed, "run ")) {
+        for (fixture_patterns) |pattern| {
+            if (std.mem.indexOf(u8, head, pattern) != null) return pattern;
+        }
+    }
 
     var found: ?[]const u8 = null;
-    for (patterns) |pattern| {
+    for (probe_patterns) |pattern| {
         if (std.mem.indexOf(u8, head, pattern) != null) {
             found = pattern;
             break;
         }
     }
     if (found == null) {
-        const trimmed = std.mem.trim(u8, head, " ");
-        for (exact) |word| {
+        for (probe_exact) |word| {
             if (std.mem.eql(u8, trimmed, word)) {
                 found = word;
                 break;

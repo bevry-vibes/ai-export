@@ -119,6 +119,29 @@ test "noise allows one distinct assistant response but not two" {
     try testing.expectEqual(@as(?[]const u8, null), noise.match(a, testSession("opencode", two)));
 }
 
+test "noise filters fixture capture commands regardless of response count" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 4);
+    messages[0] = .{ .role = "user", .content = "run `C:\\Users\\balup\\Projects\\vibes\\agent-detect\\zig-out\\bin\\agent-detect-dev.exe fixtures capture` in the current working directory and report the result" };
+    messages[1] = .{ .role = "assistant", .content = "I'll run that command in the current working directory." };
+    messages[2] = .{ .role = "assistant", .content = "Command succeeded. Let me verify what it produced." };
+    messages[3] = .{ .role = "assistant", .content = "Result: success." };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+}
+
+test "noise ignores a discussion that merely mentions fixture capture" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const messages = try a.alloc(model.Message, 3);
+    messages[0] = .{ .role = "user", .content = "Why did `agent-detect-dev.exe fixtures capture` sessions slip through the noise filter?" };
+    messages[1] = .{ .role = "assistant", .content = "Because update turns were counted as responses." };
+    messages[2] = .{ .role = "assistant", .content = "I fixed the classifier and added tests." };
+    try testing.expectEqual(@as(?[]const u8, null), noise.match(a, testSession("opencode", messages)));
+}
+
 test "noise ignores context summaries and update turns" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
@@ -339,6 +362,26 @@ test "freehand items envelope folds user and assistant, skips tool results" {
     try testing.expectEqualStrings("hello", messages.items[0].content);
     try testing.expectEqualStrings("assistant", messages.items[1].role);
     try testing.expectEqualStrings("hi", messages.items[1].content);
+}
+
+test "collectMessages skips Qwen thought and functionCall parts" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const value = try parse(a,
+        \\[
+        \\  {"type":"assistant","message":{"role":"model","parts":[{"text":"hidden thought","thought":true},{"functionCall":{"id":"call1","name":"run_shell_command"}},{"text":"Running command"}]}},
+        \\  {"type":"assistant","message":{"role":"model","parts":[{"text":"more thought","thought":true},{"text":"Final answer"}]}},
+        \\  {"type":"tool_result","message":{"role":"user","parts":[{"functionResponse":{"id":"call1","name":"run_shell_command","response":{"error":"denied"}}}]}}
+        \\]
+    );
+    var messages: std.ArrayList(model.Message) = .empty;
+    try normalize.collectMessages(a, value, &messages, 0);
+    try testing.expectEqual(@as(usize, 2), messages.items.len);
+    try testing.expectEqualStrings("Running command", messages.items[0].content);
+    try testing.expectEqual(true, messages.items[0].update);
+    try testing.expectEqualStrings("Final answer", messages.items[1].content);
+    try testing.expectEqual(false, messages.items[1].update);
 }
 
 test "collectMessages skips Cline tool results and thinking blocks" {
