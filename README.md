@@ -149,7 +149,7 @@ Listings emit one JSON object per line with only `harness` and `session`:
 
 `--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`. `--harness` selects every session in one harness when no selector or stdin is given. `--no-inherit` stops the action from using the detected current harness. `delete` with no selector requires `--stdin`.
 
-`archive` and `unarchive` use the OpenCode HTTP API and never write the session database. `pin` and `unpin` update the OpenCode TUI's `session.json`; OpenCode has no pin API, so Rune Desktop pinning is not supported yet ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)). `delete` uses each harness's own delete command, the same path as `ai-export noise delete`, and refuses the current session.
+`archive` and `unarchive` use the OpenCode HTTP API and never write the session database. `pin` and `unpin` update the OpenCode TUI's `session.json`; OpenCode has no pin API, so pinning from Rune Desktop and the legacy desktop app is not supported yet ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)). Listings read pins from the TUI file and both desktop client databases. `delete` uses each harness's own delete command, the same path as `ai-export noise delete`, and refuses the current session.
 
 ### remove noise sessions
 

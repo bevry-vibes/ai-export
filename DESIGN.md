@@ -25,7 +25,7 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 - `src/lib/redact.zig` and `src/lib/title.zig` provide redaction and titles for new companion entries.
 - `src/lib/noise.zig` and `src/lib/prune.zig` find and delete noise sessions.
 - `src/lib/session_delete.zig` builds and runs the per-harness delete command for explicit and noise deletes.
-- `src/lib/pin_state.zig` reads the TUI and Rune pin stores and writes the TUI pin file.
+- `src/lib/pin_state.zig` reads the TUI, legacy Electron desktop, and Rune pin stores and writes the TUI pin file.
 - `src/lib/session_actions.zig` lists, archives, unarchives, pins, unpins, and deletes selected sessions.
 - `src/main.zig` runs the archive pipeline and the action dispatch.
 
@@ -258,7 +258,7 @@ ai-export session pinned --harness=opencode | ai-export session unpin --stdin
 
 `archive` and `unarchive` call the OpenCode HTTP API (`PATCH /api/session/<id>` with `{"archived":true|false}`). They never write `session_v2`. A legacy OpenCode id that is absent from `session_v2` is reported as `ignored`, so a bulk pipeline can finish cleanly. Archived state comes from `time_archived` in OpenCode, Kilo, and ZCode.
 
-The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` ids and Rune's `<data>/rune-opencode/opencode.sqlite` `navigation.pins` ids with `server: sidecar`. Listings read the Rune database only; if a present pin store cannot be read, the listing fails instead of guessing.
+The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` ids and the OpenCode desktop client databases: the legacy Electron desktop's `<app-data>/ai.opencode.desktop*/drafts.sqlite` and Rune's `<app-data|data>/rune-opencode*/opencode.sqlite` (channel and profile suffixes such as `.stable`, `.beta`, and `.pr-*` are discovered by scanning the platform roots). Both desktop generations store `navigation.pins` under `opencode.global.dat` in their own `state` table, so the desktop apps keep separate pin sets and ai-export reads all of them. Listings only read these stores; if a present pin store cannot be read, the listing fails instead of guessing. Rune holds an exclusive SQLite lock while running, so a locked database is read from a temporary snapshot of the database and its WAL/journal sidecars.
 
 `pin` and `unpin` update the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. They keep unrelated keys and existing pins, add or remove the session id, and write atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pin writing is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database.
 
@@ -290,7 +290,7 @@ Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Br
 
 ## safety
 
-Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` and `unarchive` use the OpenCode HTTP API. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the Rune pin database but never write it. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
+Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` and `unarchive` use the OpenCode HTTP API. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the OpenCode TUI and desktop pin databases (copying a locked desktop database to a temporary snapshot when needed) but never write them. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
 
 ## advanced options
 
