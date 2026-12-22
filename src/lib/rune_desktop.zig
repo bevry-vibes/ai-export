@@ -23,6 +23,7 @@ const std = @import("std");
 const exec = @import("exec.zig");
 const model = @import("model.zig");
 const pin_state = @import("pin_state.zig");
+const platform = @import("platform.zig");
 const tool = @import("tool.zig");
 
 pub const GLOBAL = "opencode.global.dat";
@@ -914,13 +915,16 @@ test "closedSessionIds reads closed tabs and hidden preferences, excluding open 
     var env = std.process.Environ.Map.init(a);
     try env.put("APPDATA", abs_root);
     try env.put("LOCALAPPDATA", abs_root);
+    try env.put("XDG_CONFIG_HOME", abs_root);
+    try env.put("XDG_DATA_HOME", abs_root);
     try env.put("TEMP", abs_root);
     try env.put("TMP", abs_root);
     try env.put("TMPDIR", abs_root);
     try env.put("USERPROFILE", abs_root);
     try env.put("HOME", abs_root);
 
-    const db_dir = try std.fs.path.join(a, &.{ abs_root, "rune-opencode.stable" });
+    const app_root = (try platform.appDataDir(a, &env, platform.currentOs())) orelse abs_root;
+    const db_dir = try std.fs.path.join(a, &.{ app_root, "rune-opencode.stable" });
     try std.Io.Dir.cwd().createDirPath(std.testing.io, db_dir);
     const db = try std.fs.path.join(a, &.{ db_dir, "opencode.sqlite" });
     const sql =
@@ -956,13 +960,16 @@ test "closeSession and uncloseSession update Rune desktop state end to end" {
     var env = std.process.Environ.Map.init(a);
     try env.put("APPDATA", abs_root);
     try env.put("LOCALAPPDATA", abs_root);
+    try env.put("XDG_CONFIG_HOME", abs_root);
+    try env.put("XDG_DATA_HOME", abs_root);
     try env.put("TEMP", abs_root);
     try env.put("TMP", abs_root);
     try env.put("TMPDIR", abs_root);
     try env.put("USERPROFILE", abs_root);
     try env.put("HOME", abs_root);
 
-    const db_dir = try std.fs.path.join(a, &.{ abs_root, "rune-opencode.stable" });
+    const app_root = (try platform.appDataDir(a, &env, platform.currentOs())) orelse abs_root;
+    const db_dir = try std.fs.path.join(a, &.{ app_root, "rune-opencode.stable" });
     try std.Io.Dir.cwd().createDirPath(std.testing.io, db_dir);
     const db = try std.fs.path.join(a, &.{ db_dir, "opencode.sqlite" });
     const sql =
