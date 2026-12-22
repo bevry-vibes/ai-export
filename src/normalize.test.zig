@@ -31,6 +31,7 @@ test {
     _ = @import("lib/session_actions.zig");
     _ = @import("lib/session_delete.zig");
     _ = @import("lib/pin_state.zig");
+    _ = @import("lib/rune_desktop.zig");
     _ = title;
     _ = redact;
     _ = @import("lib/desertant.zig");

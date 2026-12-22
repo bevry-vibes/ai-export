@@ -123,10 +123,11 @@ pub const usage =
     \\        If enabled or `yes`, regenerate every selected session.
     \\        If `purge`, delete every generated directory and report before writing, not only this run's.
     \\
-    \\& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]
-    \\    List, archive, unarchive, pin, unpin, or delete sessions.
+    \\& session all|closed|unclosed|pinned|unpinned|close|unclose|pin|unpin|delete [...arguments]
+    \\    List, close, unclose, pin, unpin, or delete sessions.
     \\    Outputs JSONL objects with only `harness` and `session`.
-    \\    ! `archive` and `unarchive` use the OpenCode API; `pin` and `unpin` use the OpenCode TUI state file; `delete` uses each harness API.
+    \\    ! `close` and `unclose` manage OpenCode Desktop session tabs (and clear Desktop Hide on unclose); `pin` and `unpin` use the OpenCode TUI state file; `delete` uses each harness API.
+    \\    ! Quit OpenCode Desktop before `close` or `unclose`; the running app holds its desktop database lock.
     \\    --session=...[<harness-id>/]<session-id>
     \\        Target this session. Repeatable; positional selectors are also accepted.
     \\    --harness=<harness>
@@ -174,10 +175,12 @@ pub const usage =
     \\    Archive one harness.
     \\`ai-export session unpinned --harness=opencode`
     \\    List every unpinned OpenCode session as JSONL.
-    \\`ai-export session unpinned --harness=opencode | ai-export session archive --stdin`
-    \\    Archive every unpinned OpenCode session.
-    \\`ai-export session archive opencode/ses_...`
-    \\    Archive one OpenCode session.
+    \\`ai-export session unpinned --harness=opencode | ai-export session close --stdin`
+    \\    Close every unpinned OpenCode session's Desktop tab.
+    \\`ai-export session close opencode/ses_...`
+    \\    Close one OpenCode session's Desktop tab.
+    \\`ai-export session closed --harness=opencode | ai-export session unclose --stdin`
+    \\    Unclose (and unhide) every closed OpenCode session.
     \\`ai-export session pin --session=ses_...`
     \\    Pin one session in the OpenCode TUI.
     \\`ai-export session delete opencode/ses_...`

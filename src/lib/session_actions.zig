@@ -7,15 +7,14 @@
 // All software distributed under the RPL is provided strictly on an "AS IS" basis, WITHOUT WARRANTY OF ANY KIND. See LICENSE.md (RPL-1.5).
 
 const std = @import("std");
-const exec = @import("exec.zig");
 const help = @import("help.zig");
 const identity = @import("identity.zig");
 const model = @import("model.zig");
 const pin_state = @import("pin_state.zig");
 const prune = @import("prune.zig");
 const readers = @import("readers.zig");
+const rune_desktop = @import("rune_desktop.zig");
 const session_delete = @import("session_delete.zig");
-const tool = @import("tool.zig");
 const view = @import("view.zig");
 
 pub const Outcome = struct {
@@ -26,12 +25,12 @@ pub const Outcome = struct {
 
 const Action = enum {
     all,
-    archived,
-    unarchived,
+    closed,
+    unclosed,
     pinned,
     unpinned,
-    archive,
-    unarchive,
+    close,
+    unclose,
     pin,
     unpin,
     delete,
@@ -39,12 +38,12 @@ const Action = enum {
     fn verb(self: Action) []const u8 {
         return switch (self) {
             .all => "all",
-            .archived => "archived",
-            .unarchived => "unarchived",
+            .closed => "closed",
+            .unclosed => "unclosed",
             .pinned => "pinned",
             .unpinned => "unpinned",
-            .archive => "archive",
-            .unarchive => "unarchive",
+            .close => "close",
+            .unclose => "unclose",
             .pin => "pin",
             .unpin => "unpin",
             .delete => "delete",
@@ -53,7 +52,7 @@ const Action = enum {
 
     fn doneLabel(self: Action) []const u8 {
         return switch (self) {
-            .archive, .unarchive => if (self == .archive) "archived" else "unarchived",
+            .close, .unclose => if (self == .close) "closed" else "unclosed",
             .pin, .unpin => if (self == .pin) "pinned" else "unpinned",
             .delete => "deleted",
             else => self.verb(),
@@ -62,8 +61,8 @@ const Action = enum {
 
     fn dryLabel(self: Action) []const u8 {
         return switch (self) {
-            .archive => "would archive",
-            .unarchive => "would unarchive",
+            .close => "would close",
+            .unclose => "would unclose",
             .pin => "would pin",
             .unpin => "would unpin",
             .delete => "would delete",
@@ -73,7 +72,7 @@ const Action = enum {
 
     fn isListing(self: Action) bool {
         return switch (self) {
-            .all, .archived, .unarchived, .pinned, .unpinned => true,
+            .all, .closed, .unclosed, .pinned, .unpinned => true,
             else => false,
         };
     }
@@ -82,12 +81,12 @@ const Action = enum {
 
 fn parseAction(raw: []const u8) ?Action {
     if (std.mem.eql(u8, raw, "all")) return .all;
-    if (std.mem.eql(u8, raw, "archived")) return .archived;
-    if (std.mem.eql(u8, raw, "unarchived")) return .unarchived;
+    if (std.mem.eql(u8, raw, "closed")) return .closed;
+    if (std.mem.eql(u8, raw, "unclosed")) return .unclosed;
     if (std.mem.eql(u8, raw, "pinned")) return .pinned;
     if (std.mem.eql(u8, raw, "unpinned")) return .unpinned;
-    if (std.mem.eql(u8, raw, "archive")) return .archive;
-    if (std.mem.eql(u8, raw, "unarchive")) return .unarchive;
+    if (std.mem.eql(u8, raw, "close")) return .close;
+    if (std.mem.eql(u8, raw, "unclose")) return .unclose;
     if (std.mem.eql(u8, raw, "pin")) return .pin;
     if (std.mem.eql(u8, raw, "unpin")) return .unpin;
     if (std.mem.eql(u8, raw, "delete")) return .delete;
@@ -190,51 +189,61 @@ fn inheritedHarness(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *co
     };
 }
 
-/// The argv after the resolved `opencode` executable. Kept pure so the command shape is testable.
-pub fn archiveArgs(a: std.mem.Allocator, id: []const u8, archived: bool) ![]const []const u8 {
-    const argv = try a.alloc([]const u8, 5);
-    argv[0] = "api";
-    argv[1] = "patch";
-    argv[2] = try std.fmt.allocPrint(a, "/api/session/{s}", .{id});
-    argv[3] = "--data";
-    argv[4] = if (archived) "{\"archived\":true}" else "{\"archived\":false}";
-    return argv;
-}
+const DesktopOutcome = union(enum) {
+    done: []const u8,
+    unchanged: []const u8,
+    ignored,
+    failed: []const u8,
+};
 
 pub fn legacyOpencode(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, id: []const u8) bool {
     const ids = prune.opencodeV2Ids(a, io, env) orelse return false;
     return !ids.contains(id);
 }
 
-fn apiFailure(out: exec.Output) []const u8 {
-    const stderr = std.mem.trim(u8, out.stderr, " \t\r\n");
-    if (stderr.len > 0) return stderr;
-    const stdout = std.mem.trim(u8, out.stdout, " \t\r\n");
-    if (stdout.len > 0) return stdout;
-    return "opencode api exited with a non-zero status";
+fn desktopErrorNote(a: std.mem.Allocator, err: anyerror) []const u8 {
+    return switch (err) {
+        error.DesktopLocked => "OpenCode Desktop is running and holds its database lock; quit OpenCode Desktop and retry",
+        error.DesktopStateMissing => "OpenCode Desktop state was not found",
+        error.SqliteUnavailable => "sqlite3 is not installed",
+        error.DesktopWriteFailed => "unable to write OpenCode Desktop state",
+        error.DesktopReadFailed => "unable to read OpenCode Desktop state",
+        error.InvalidDesktopState => "OpenCode Desktop state is not valid JSON",
+        else => std.fmt.allocPrint(a, "OpenCode Desktop state failed: {s}", .{@errorName(err)}) catch "OpenCode Desktop state failed",
+    };
 }
 
-const ArchiveOutcome = union(enum) {
-    done,
-    ignored,
-    failed: []const u8,
-};
+fn hasUserMessage(session: model.Session) bool {
+    for (session.messages) |message| {
+        if (std.mem.eql(u8, message.role, "user")) return true;
+    }
+    return false;
+}
 
-fn archiveOne(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, session: model.Session, archived: bool, dry_run: bool) ArchiveOutcome {
+fn closeOne(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, session: model.Session, dry_run: bool) DesktopOutcome {
     if (!std.mem.eql(u8, session.harness, "opencode")) {
-        return .{ .failed = std.fmt.allocPrint(a, "no archive API for {s}", .{session.harness}) catch "unsupported harness" };
+        return .{ .failed = "close is only supported for OpenCode sessions" };
     }
     if (legacyOpencode(a, io, env, session.id)) return .ignored;
-    if (dry_run) return .done;
+    const change = rune_desktop.closeSession(a, io, env, session.id, session.title, session.cwd, hasUserMessage(session), dry_run) catch |err| {
+        return .{ .failed = desktopErrorNote(a, err) };
+    };
+    if (!change.changed) return .{ .unchanged = "no open tab" };
+    return .{ .done = "desktop" };
+}
 
-    const exe = (tool.find(a, io, env, null, "opencode") catch return .{ .failed = "opencode could not be resolved" }) orelse return .{ .failed = "opencode CLI is not installed" };
-    const args = archiveArgs(a, session.id, archived) catch return .{ .failed = "out of memory" };
-    const argv = tool.commandArgv(a, env, exe, args) catch return .{ .failed = "opencode command could not be prepared" };
-    const out = exec.run(a, io, argv, null) catch |err| return .{ .failed = std.fmt.allocPrint(a, "opencode api failed to start: {s}", .{@errorName(err)}) catch "opencode api failed" };
-    if (out.code != 0) {
-        return .{ .failed = std.fmt.allocPrint(a, "opencode api failed: {s}", .{apiFailure(out)}) catch "opencode api failed" };
+fn uncloseOne(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, session: model.Session, dry_run: bool) DesktopOutcome {
+    if (!std.mem.eql(u8, session.harness, "opencode")) {
+        return .{ .failed = "unclose is only supported for OpenCode sessions" };
     }
-    return .done;
+    if (legacyOpencode(a, io, env, session.id)) return .ignored;
+    const change = rune_desktop.uncloseSession(a, io, env, session.id, session.title, session.cwd, dry_run) catch |err| {
+        return .{ .failed = desktopErrorNote(a, err) };
+    };
+    if (!change.changed) return .{ .unchanged = "not closed" };
+    if (change.tab and change.hidden) return .{ .done = "desktop, unhidden" };
+    if (change.hidden) return .{ .done = "unhidden" };
+    return .{ .done = "desktop" };
 }
 
 fn pinOne(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, session: model.Session, pinned: bool, dry_run: bool) !bool {
@@ -337,13 +346,13 @@ fn needsPinned(sessions: []const model.Session) bool {
     return false;
 }
 
-pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8) !Outcome {
+pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, args: []const []const u8, initial_dry_run: bool) !Outcome {
     var action: ?Action = null;
     var selectors: std.ArrayList(Ref) = .empty;
     var harness: []const u8 = "";
     var no_inherit = false;
     var want_stdin = false;
-    var dry_run = false;
+    var dry_run = initial_dry_run;
 
     for (args) |arg| {
         if (action == null and arg.len > 0 and arg[0] != '-') {
@@ -379,7 +388,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
 
     const selected = action orelse return usageFail(a, "missing session action", .{});
     if (selected.isListing() and want_stdin) {
-        return usageFail(a, "--stdin applies only to archive, unarchive, pin, unpin, and delete", .{});
+        return usageFail(a, "--stdin applies only to close, unclose, pin, unpin, and delete", .{});
     }
     if (selected == .delete and selectors.items.len == 0 and !want_stdin) {
         return usageFail(a, "session delete requires --stdin or explicit --session selectors", .{});
@@ -459,16 +468,21 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
                 return .{ .exit = 1, .stderr = try std.fmt.allocPrint(a, "unable to read pin stores: {s}\n", .{@errorName(err)}) };
             };
         }
+        var closed_set: ?std.StringHashMap(void) = null;
+        if ((selected == .closed or selected == .unclosed) and needsPinned(sessions.items)) {
+            closed_set = rune_desktop.closedSessionIds(a, io, env) catch |err| {
+                return .{ .exit = 1, .stderr = try std.fmt.allocPrint(a, "unable to read OpenCode Desktop state: {s}\n", .{@errorName(err)}) };
+            };
+        }
         var out: std.ArrayList(u8) = .empty;
         for (sessions.items) |session| {
-            const is_pinned = if (pinned_set) |set|
-                std.mem.eql(u8, session.harness, "opencode") and set.contains(session.id)
-            else
-                false;
+            const is_opencode = std.mem.eql(u8, session.harness, "opencode");
+            const is_pinned = if (pinned_set) |set| is_opencode and set.contains(session.id) else false;
+            const is_closed = if (closed_set) |set| is_opencode and set.contains(session.id) else false;
             const keep = switch (selected) {
                 .all => true,
-                .archived => session.archived,
-                .unarchived => !session.archived,
+                .closed => is_closed,
+                .unclosed => !is_closed,
                 .pinned => is_pinned,
                 .unpinned => !is_pinned,
                 else => false,
@@ -489,11 +503,19 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
         const title = if (session.title.len > 0) session.title else "(untitled)";
         const label = if (dry_run) selected.dryLabel() else selected.doneLabel();
         switch (selected) {
-            .archive, .unarchive => {
-                switch (archiveOne(a, io, env, session, selected == .archive, dry_run)) {
-                    .done => {
+            .close, .unclose => {
+                const outcome = if (selected == .close)
+                    closeOne(a, io, env, session, dry_run)
+                else
+                    uncloseOne(a, io, env, session, dry_run);
+                switch (outcome) {
+                    .done => |note| {
                         done += 1;
-                        try writeRow(a, &out, label, session.harness, session.id, title, "");
+                        try writeRow(a, &out, label, session.harness, session.id, title, note);
+                    },
+                    .unchanged => |note| {
+                        unchanged += 1;
+                        try writeRow(a, &out, "unchanged", session.harness, session.id, title, note);
                     },
                     .ignored => {
                         ignored += 1;
@@ -540,7 +562,7 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     }
 
     const summary = switch (selected) {
-        .archive, .unarchive => try std.fmt.allocPrint(a, "session {s}: {d} {s}, {d} ignored, {d} failed\n", .{ selected.verb(), done, if (dry_run) "pending" else selected.doneLabel(), ignored, failures }),
+        .close, .unclose => try std.fmt.allocPrint(a, "session {s}: {d} {s}, {d} unchanged, {d} ignored, {d} failed\n", .{ selected.verb(), done, if (dry_run) "pending" else selected.doneLabel(), unchanged, ignored, failures }),
         .pin, .unpin => try std.fmt.allocPrint(a, "session {s}: {d} {s}, {d} unchanged, {d} failed\n", .{ selected.verb(), done, if (dry_run) "pending" else selected.doneLabel(), unchanged, failures }),
         .delete => try std.fmt.allocPrint(a, "session delete: {d} {s}, {d} failed\n", .{ done, if (dry_run) "pending" else "deleted", failures }),
         else => unreachable,
@@ -549,18 +571,15 @@ pub fn run(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.p
     return .{ .exit = if (failures == 0) 0 else 1, .stdout = try out.toOwnedSlice(a), .stderr = try stderr.toOwnedSlice(a) };
 }
 
-test "archive command shape sends the archived flag" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const on = try archiveArgs(a, "ses_1", true);
-    try std.testing.expectEqualStrings("api", on[0]);
-    try std.testing.expectEqualStrings("patch", on[1]);
-    try std.testing.expectEqualStrings("/api/session/ses_1", on[2]);
-    try std.testing.expectEqualStrings("--data", on[3]);
-    try std.testing.expectEqualStrings("{\"archived\":true}", on[4]);
-    const off = try archiveArgs(a, "ses_1", false);
-    try std.testing.expectEqualStrings("{\"archived\":false}", off[4]);
+test "session actions use close terminology without archive aliases" {
+    try std.testing.expect(parseAction("close") == .close);
+    try std.testing.expect(parseAction("unclose") == .unclose);
+    try std.testing.expect(parseAction("closed") == .closed);
+    try std.testing.expect(parseAction("unclosed") == .unclosed);
+    try std.testing.expect(parseAction("archive") == null);
+    try std.testing.expect(parseAction("unarchive") == null);
+    try std.testing.expect(parseAction("archived") == null);
+    try std.testing.expect(parseAction("unarchived") == null);
 }
 
 test "JSONL records contain only harness and session" {

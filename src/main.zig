@@ -599,7 +599,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        const outcome = try session_actions.run(a, io, home, env, argv[1..]);
+        const outcome = try session_actions.run(a, io, home, env, argv[1..], dry_run);
         if (outcome.stderr.len > 0) writeErr(io, outcome.stderr);
         if (outcome.stdout.len > 0) writeOut(io, outcome.stdout);
         return outcome.exit;

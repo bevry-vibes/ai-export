@@ -26,7 +26,8 @@ Harness discovery follows [agent-detect](https://github.com/bevry-vibes/agent-de
 - `src/lib/noise.zig` and `src/lib/prune.zig` find and delete noise sessions.
 - `src/lib/session_delete.zig` builds and runs the per-harness delete command for explicit and noise deletes.
 - `src/lib/pin_state.zig` reads the TUI, legacy Electron desktop, and Rune pin stores and writes the TUI pin file.
-- `src/lib/session_actions.zig` lists, archives, unarchives, pins, unpins, and deletes selected sessions.
+- `src/lib/rune_desktop.zig` closes/uncloses OpenCode Desktop session tabs and clears Desktop Hide marks in Rune's client SQLite state.
+- `src/lib/session_actions.zig` lists, closes, uncloses, pins, unpins, and deletes selected sessions.
 - `src/main.zig` runs the archive pipeline and the action dispatch.
 
 Session-store paths and message shapes come from [agent-detect](https://github.com/bevry-vibes/agent-detect). Provider and model identities come from `agent-detect identify` recipe mode; never reimplement or guess them. All modes read the stores read-only except the explicit session and noise actions described below.
@@ -244,23 +245,25 @@ When the new prune cache does not exist, titles fill missing headings and prunes
 
 Never commit `view` output. The companion action is the only committed path and it redacts new entries.
 
-## session listing, archive, pin, and delete
+## session listing, close, pin, and delete
 
 `ai-export session` lists and changes session state in the harness. Selectors are positional or repeated `--session=...[<harness-id>/]<session-id>`. The action uses this selection order: explicit `--session`, `--stdin`, `--harness`, then the detected current harness unless `--no-inherit` is set. If no selection remains, the command returns a usage error.
 
-Listings are `all`, `archived`, `unarchived`, `pinned`, and `unpinned`. They emit one JSONL object per session with only `harness` and `session`, sorted by harness and session id. `--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`.
+Listings are `all`, `closed`, `unclosed`, `pinned`, and `unpinned`. They emit one JSONL object per session with only `harness` and `session`, sorted by harness and session id. `--stdin` reads those objects for `close`, `unclose`, `pin`, `unpin`, and `delete`. The old archive action names are intentionally not accepted.
 
 ```sh
-ai-export session unpinned --harness=opencode | ai-export session archive --stdin
-ai-export session archived --harness=opencode | ai-export session unarchive --stdin
+ai-export session unpinned --harness=opencode | ai-export session close --stdin
+ai-export session closed --harness=opencode | ai-export session unclose --stdin
 ai-export session pinned --harness=opencode | ai-export session unpin --stdin
 ```
 
-`archive` and `unarchive` call the OpenCode HTTP API (`PATCH /api/session/<id>` with `{"archived":true|false}`). They never write `session_v2`. A legacy OpenCode id that is absent from `session_v2` is reported as `ignored`, so a bulk pipeline can finish cleanly. Archived state comes from `time_archived` in OpenCode, Kilo, and ZCode.
+`close` and `unclose` manage the local OpenCode Desktop (Rune) client state, not the server's legacy `time_archived` field or server session database. `close` mirrors Desktop's Close tab for tab-bearing windows (`opencode.window.<id>.dat` rows): it removes matching sidecar session tabs from `tabs`, removes their `tabs.info` entries, appends them to `tabs.closed` (newest last, deduplicated by session, capped at 100), and updates `tabs.recent` / `lastActiveUrl` when the closed tab was active. The session stays on the server and is not marked Desktop-hidden. `unclose` restores the newest matching `tabs.closed` entry at its saved index (putting title/directory back into `tabs.info` and making it the recent/active page), removes closed entries, and clears any Desktop Hide marks for the session in `opencode.global.dat`'s `session.preferences` (`hidden`, `hiddenUntilReply`, `hiddenUntil`) so the reopened session is visible in the Recent sidebar. `muted` is a separate preference and is never touched. A session counts as closed in listings when it has a closed tab entry (and is not open in any window) or carries any Desktop Hide mark; mute does not count. A legacy OpenCode id that is absent from `session_v2` is reported as `ignored`, so a bulk pipeline can finish cleanly.
+
+Rune holds its client SQLite database under an exclusive lock while the app runs. Actual `close` and `unclose` writes require OpenCode Desktop to be quit first; otherwise the row fails with an actionable locked message. Listings and `--dry-run` read a temporary snapshot of the database and its WAL/journal sidecars when locked. Writes use a single `sqlite3` transaction (`INSERT OR REPLACE INTO state`).
 
 The pinned set is the union of the OpenCode TUI `<state>/opencode/session.json` ids and the OpenCode desktop client databases: the legacy Electron desktop's `<app-data>/ai.opencode.desktop*/drafts.sqlite` and Rune's `<app-data|data>/rune-opencode*/opencode.sqlite` (channel and profile suffixes such as `.stable`, `.beta`, and `.pr-*` are discovered by scanning the platform roots). Both desktop generations store `navigation.pins` under `opencode.global.dat` in their own `state` table, so the desktop apps keep separate pin sets and ai-export reads all of them. Listings only read these stores; if a present pin store cannot be read, the listing fails instead of guessing. Rune holds an exclusive SQLite lock while running, so a locked database is read from a temporary snapshot of the database and its WAL/journal sidecars.
 
-`pin` and `unpin` update the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. They keep unrelated keys and existing pins, add or remove the session id, and write atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pin writing is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database.
+`pin` and `unpin` update the OpenCode TUI client preference at `<state>/opencode/session.json`, where `<state>` is `$XDG_STATE_HOME` or `~/.local/state`. They keep unrelated keys and existing pins, add or remove the session id, and write atomically. OpenCode has no pin API and Rune Desktop keeps a separate SQLite store, so Rune pin writing is not supported; use the upstream request ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)) instead of writing its database. Closing or unclosing does not change pins or mute.
 
 `delete` uses the harness's own CLI/API and the same `src/lib/session_delete.zig` path as `ai-export noise delete`. OpenCode uses `opencode session delete`, Kilo `kilo session delete`, Crush `crush session delete --cwd`, Codex `codex delete`, and Cline `cline history delete --session-id`; Goose is skipped because its CLI only confirms interactively. The current session is refused. A harness-only bulk delete requires `--stdin` or explicit selectors. `--dry-run` reports without calling the harness.
 
@@ -290,7 +293,7 @@ Remote harnesses (Kagi) cache raw API responses under `<output>/cache/kagi/`. Br
 
 ## safety
 
-Harness stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session archive` and `unarchive` use the OpenCode HTTP API. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the OpenCode TUI and desktop pin databases (copying a locked desktop database to a temporary snapshot when needed) but never write them. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
+Harness session stores are never written to directly. `ai-export noise delete --from-harness` and `ai-export session delete` only invoke the harness's own delete API; harnesses without an API are left alone. `ai-export session close` and `unclose` write only OpenCode Desktop's client state (`opencode.window.<id>.dat` tab rows and `session.preferences` hide marks in Rune's `opencode.sqlite`), never OpenCode's server session store. `ai-export session pin` and `unpin` write only the OpenCode TUI client preference file, never a session store or the Rune database. Session listings read the OpenCode TUI and desktop state databases (copying a locked desktop database to a temporary snapshot when needed) without modifying them. All other harness data is never deleted, moved, or rewritten. Never create, modify, or overwrite a harness's config or auth files, and never set API keys. Generated files under the output directory are disposable.
 
 ## advanced options
 
@@ -382,8 +385,8 @@ The canonical exit statuses for `ai-export`.
 
 | decision | reason | reopen when |
 | --- | --- | --- |
-| Harness stores are read-only except `noise delete` and `session delete`. | User data must never be rewritten. | A harness adds a safe delete API and the policy changes. |
-| Session state uses official APIs before client stores. | Direct database writes can race the harness. | A harness exposes a stable API for the missing state. |
+| Harness session stores are read-only except `noise delete` and `session delete`; OpenCode Desktop client state is editable by `session close`/`unclose`. | User data must never be rewritten, but Desktop Close tab and Hide are local client state with no API. | A harness adds a safe delete API and the policy changes. |
+| Session state uses official APIs before client stores, except `close`/`unclose`, which must edit Desktop's local tab/hide state directly. | Direct database writes can race the harness; Desktop offers no close-tab or hide API. | A harness exposes a stable API for the missing state. |
 | Pin writes only the OpenCode TUI preference file. | No pin API exists, and Rune keeps its own database. | OpenCode exposes a pin API. |
 | Plan companions fail on an unresolved identity. | A companion must not carry a guessed model. | The policy changes. |
 | Redaction uses gitleaks for secrets and approved Desert Ant categories for identity and financial data. | It keeps false positives out. | The approved category list changes. |

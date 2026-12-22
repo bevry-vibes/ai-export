@@ -2,7 +2,7 @@
 
 Export AI harness chats to plain Markdown and JSON files on disk, maintain chronological plan companions, and inspect sessions.
 
-The tool reads harness stores read-only, except for the explicit `ai-export noise delete` and `ai-export session delete` commands and the OpenCode TUI pin write. It never writes back to a harness session store otherwise, never imports conversations into another harness, and never needs an API key.
+The tool reads harness stores read-only, except for the explicit `ai-export noise delete` and `ai-export session delete` commands, `ai-export session close` and `unclose` (the OpenCode Desktop client state), and the OpenCode TUI pin write. It never writes back to a harness session store otherwise, never imports conversations into another harness, and never needs an API key.
 
 ## usage
 
@@ -54,7 +54,7 @@ The `desert-ant` bucket provides `desertant` and `da`; the package depends on it
 | view / inspect | yes | yes | yes | `agent-detect`; optional `gitleaks` + Desert Ant Redact, and Desert Ant Title |
 | zip archive import | yes | yes | yes | none — uses Zig's zip reader |
 | noise delete | yes | yes | yes | each harness CLI/API; unsupported harnesses are skipped |
-| session list/archive/pin/delete | yes | yes | yes | OpenCode archive API; OpenCode TUI pin file; each harness delete API |
+| session list/close/pin/delete | yes | yes | yes | OpenCode Desktop client SQLite state (`sqlite3`); OpenCode TUI pin file; each harness delete API |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
 
 **Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` uses a persistent `desertant mcp` session when available so each model loads once per command, and falls back to one-shot CLI calls otherwise. It finds `desertant` (or `da`) on `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `scoop install desertant` after adding the `desert-ant` bucket (see the Scoop installation above), or use `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex`, and keep the Microsoft Visual C++ Redistributable installed.
@@ -129,26 +129,27 @@ ai-export archive --output=<dir>
 
 Each session becomes one Markdown file and one JSON file under `~/AI`, with attachments copied beside it. Use `--dry` (alias `--dry-run`) to report without writing.
 
-### list, archive, pin, and delete sessions
+### list, close, pin, and delete sessions
 
 `ai-export session` lists and manages session state instead of exporting it.
 
 ```sh
 ai-export session all --harness=opencode
-ai-export session archived --harness=opencode
-ai-export session unarchived --harness=opencode
+ai-export session closed --harness=opencode
+ai-export session unclosed --harness=opencode
 ai-export session pinned --harness=opencode
 ai-export session unpinned --harness=opencode
 
-ai-export session unpinned --harness=opencode | ai-export session archive --stdin
-ai-export session archived --harness=opencode | ai-export session unarchive --stdin
+ai-export session unpinned --harness=opencode | ai-export session close --stdin
+ai-export session closed --harness=opencode | ai-export session unclose --stdin
 ai-export session pinned --harness=opencode | ai-export session unpin --stdin
 
-ai-export session archive opencode/ses_...
-ai-export session archive --session=ses_...
-ai-export session archive --harness=opencode
+ai-export session close opencode/ses_...
+ai-export session close --session=ses_...
+ai-export session close --harness=opencode
+ai-export session unclose opencode/ses_...
 ai-export session delete opencode/ses_...
-ai-export session archive ses_... --dry-run
+ai-export session close ses_... --dry-run
 ```
 
 Listings emit one JSON object per line with only `harness` and `session`:
@@ -157,9 +158,9 @@ Listings emit one JSON object per line with only `harness` and `session`:
 {"harness":"opencode","session":"ses_..."}
 ```
 
-`--stdin` reads those objects for `archive`, `unarchive`, `pin`, `unpin`, and `delete`. `--harness` selects every session in one harness when no selector or stdin is given. `--no-inherit` stops the action from using the detected current harness. `delete` with no selector requires `--stdin`.
+`--stdin` reads those objects for `close`, `unclose`, `pin`, `unpin`, and `delete`. `--harness` selects every session in one harness when no selector or stdin is given. `--no-inherit` stops the action from using the detected current harness. `delete` with no selector requires `--stdin`.
 
-`archive` and `unarchive` use the OpenCode HTTP API and never write the session database. `pin` and `unpin` update the OpenCode TUI's `session.json`; OpenCode has no pin API, so pinning from Rune Desktop and the legacy desktop app is not supported yet ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)). Listings read pins from the TUI file and both desktop client databases. `delete` uses each harness's own delete command, the same path as `ai-export noise delete`, and refuses the current session.
+`close` and `unclose` manage OpenCode Desktop's local client state, matching its Close tab and reopening behavior: `close` removes matching open tabs from every Rune desktop window, records them in that window's Recently closed list (`tabs.closed`), and leaves the session on the server; `unclose` restores closed tabs and clears any Desktop Hide mark (`hidden`, `hiddenUntilReply`, `hiddenUntil`) so the session is visible in the sidebar again. Mute is untouched. Quit OpenCode Desktop before running `close` or `unclose`, because the running app holds an exclusive SQLite lock on its desktop database; `--dry-run` and listings read a temporary snapshot instead. The OpenCode server's legacy `time_archived` field is not changed by these commands. `pin` and `unpin` update the OpenCode TUI's `session.json`; OpenCode has no pin API, so pinning from Rune Desktop and the legacy desktop app is not supported yet ([anomalyco/opencode#69295](https://github.com/anomalyco/opencode/issues/69295)). Listings read pins from the TUI file and both desktop client databases. `delete` uses each harness's own delete command, the same path as `ai-export noise delete`, and refuses the current session.
 
 ### remove noise sessions
 

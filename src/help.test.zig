@@ -27,7 +27,7 @@ test "help lists the actions and shared groups" {
     try testing.expect(std.mem.indexOf(u8, text, "& view [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& inspect [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "& archive [...output] [...harness] [...arguments]") != null);
-    try testing.expect(std.mem.indexOf(u8, text, "& session all|archived|unarchived|pinned|unpinned|archive|unarchive|pin|unpin|delete [...arguments]") != null);
+    try testing.expect(std.mem.indexOf(u8, text, "& session all|closed|unclosed|pinned|unpinned|close|unclose|pin|unpin|delete [...arguments]") != null);
     try testing.expect(std.mem.indexOf(u8, text, "Outputs JSONL objects with only `harness` and `session`.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "Applies to companion, view, inspect, and session.") != null);
     try testing.expect(std.mem.indexOf(u8, text, "--[no-]dry | --dry-run\n    If omitted or disabled, write generated files.") != null);
