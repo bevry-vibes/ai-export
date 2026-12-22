@@ -34,6 +34,16 @@ Invoke-WebRequest https://github.com/bevry-vibes/ai-export/releases/latest/downl
 
 The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not Found" page as the binary.
 
+**Scoop (Windows).** [Scoop](https://scoop.sh/) installs the prebuilt binary together with `sqlite`, `gitleaks`, `agent-detect`, and the upstream Desert Ant CLI:
+
+```powershell
+scoop bucket add bevry https://github.com/bevry-vibes/scoop-bucket
+scoop bucket add desert-ant https://github.com/Desert-Ant-Labs/scoop-bucket
+scoop install bevry/ai-export
+```
+
+The `desert-ant` bucket provides `desertant` and `da`; the package depends on it, on `main/sqlite`, `main/gitleaks`, and `agent-detect`. Desert Ant needs the Microsoft Visual C++ Redistributable (`scoop bucket add extras` then `scoop install extras/vcredist2022`, or `winget install Microsoft.VCRedist.2015+.x64`). Its model weights download on first use; `desertant doctor` shows readiness and `da init` picks a model. The upstream `desertant` manifest has only a `64bit` entry: Windows 11 ARM64 uses x64 emulation, Windows 10 ARM64 is not covered, and the raw binaries above remain available for both architectures.
+
 **Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export companion` needs [gitleaks](https://github.com/gitleaks/gitleaks) and the [Desert Ant CLI](https://github.com/Desert-Ant-Labs/desert-ant-cli) 1.0.0 or newer to redact and title new entries; missing Desert Ant Title leaves entries untitled with a warning. `ai-export view` and `ai-export inspect` do not redact or title by default. Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
 
 **Platform support.** macOS, Linux, and Windows are exercised in CI. Windows x86_64 runtime paths were validated on Windows 10; Windows ARM64 remains build-only.
@@ -47,7 +57,7 @@ The `-f` flag is required: without it, a mistyped asset name saves GitHub's "Not
 | session list/archive/pin/delete | yes | yes | yes | OpenCode archive API; OpenCode TUI pin file; each harness delete API |
 | export cleanup | yes | yes | yes | `trash` on macOS, `gio trash`/`trash` on Linux, Recycle Bin on Windows |
 
-**Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` uses a persistent `desertant mcp` session when available so each model loads once per command, and falls back to one-shot CLI calls otherwise. It finds `desertant` (or `da`) on `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex` and keep the Microsoft Visual C++ Redistributable installed.
+**Desert Ant CLI.** Desert Ant CLI 1.0.0 (core 7.0.0) ships Title and Redact on macOS, Linux, and Windows x64. `ai-export` uses a persistent `desertant mcp` session when available so each model loads once per command, and falls back to one-shot CLI calls otherwise. It finds `desertant` (or `da`) on `PATH`; set `DESERTANT` to override the executable. Weights download on first use, and `desertant doctor` checks their readiness. On Windows, install with `scoop install desertant` after adding the `desert-ant` bucket (see the Scoop installation above), or use `irm https://raw.githubusercontent.com/Desert-Ant-Labs/desert-ant-cli/main/install.ps1 | iex`, and keep the Microsoft Visual C++ Redistributable installed.
 
 **Supported harnesses.** OpenCode, Kilo, ZCode, AnythingLLM, Goose, Crush, Copilot, Cline, CodeWhale, Codex, DSH, Pi, Qwen, Kimi Code, OMP, Vibe, Reasonix, Claude, AutoClaw, Freehand, Hermes, and Kagi. See [DESIGN.md](./DESIGN.md#supported-stores) for the store matrix.
 
