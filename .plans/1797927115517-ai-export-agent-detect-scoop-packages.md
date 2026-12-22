@@ -1,9 +1,10 @@
 # ai-export and agent-detect: Scoop packages
 
 * Assisted-by: OpenCode · DeepSeek V4.1 Flash <opencode-deepseek-deepseekv41flash@local>
+* Assisted-by: OpenCode · DeepSeek V4.1 Flash <opencode-opencodego-deepseekv41flash@local>
 * Companion: [1797927115517-ai-export-agent-detect-scoop-packages.companion.md](1797927115517-ai-export-agent-detect-scoop-packages.companion.md)
 
-Status: proposed — Scoop-only implementation plan derived from [the packaging plan](1797441864487-ai-export-packaging-and-local-build-symlink.md); awaiting review. No checksum, manifest, or bucket changes are implemented yet.
+Status: implemented - approved and completed 2026-12-22. The checksums, bucket, manifests, workflows, and README updates are in place; see [Implementation results](#implementation-results) for the verification record.
 
 ## Context
 
@@ -20,7 +21,7 @@ The other channels and the local build symlink remain in the umbrella packaging 
 - `bevry-vibes/ai-export` latest release is `2026.12.21-3`; its six assets are the raw platform binaries (`ai-export-windows-x86_64.exe`, `ai-export-windows-aarch64.exe`, macOS, and Linux variants). There is no `checksums.txt` asset yet.
 - `bevry-vibes/agent-detect` latest release is `2026.12.22-1`; it has the matching six raw binaries and no `checksums.txt` asset yet.
 - `bevry-vibes/scoop-bucket` does not exist yet. The current GitHub account has org-admin access to `bevry-vibes`, and neither `homebrew-tap` nor `scoop-bucket` exists.
-- Upstream [`Desert-Ant-Labs/scoop-bucket`](https://github.com/Desert-Ant-Labs/scoop-bucket) exists and is added in docs as bucket `desert-ant`. Its `bucket/desertant.json` is now at Desert Ant CLI `1.0.7`, not `1.0.3`: it has only a `64bit` architecture entry, exposes `desertant` and `da`, includes `notes` and a `suggest` for `extras/vcredist2022`, and uses `checkver`/`autoupdate` with `checksums.txt`.
+- Upstream [`Desert-Ant-Labs/scoop-bucket`](https://github.com/Desert-Ant-Labs/scoop-bucket) exists and is added in docs as bucket `desert-ant`. Its `bucket/desertant.json` was at Desert Ant CLI `1.0.7` at plan time and had advanced to `1.1.7` by the clean-install test; it has only a `64bit` architecture entry, exposes `desertant` and `da`, includes `notes` and a `suggest` for `extras/vcredist2022`, and uses `checkver`/`autoupdate` with `checksums.txt`.
 - Scoop `main` currently has `sqlite` `3.55.0` (64bit and arm64) and `gitleaks` `8.30.1` (32bit, 64bit, and arm64). `main` is the default bucket.
 - Both source repositories are licensed `RPL-1.5`.
 - Local Scoop `0.5.3` behavior confirmed from its implementation:
@@ -191,6 +192,24 @@ No source-code changes are needed in either repository.
   - Re-run the Excavator workflow when manifests are current and confirm it makes no commit; after a checksum-bearing release, confirm it updates version, URLs, and hashes together.
 - Run the README commands verbatim and confirm no duplicate `desertant` manifest exists in `bevry-vibes/scoop-bucket`.
 - Confirm the source-repository release smoke tests still pass and all six raw binary assets remain available.
+
+## Implementation results
+
+Implemented on 2026-12-22:
+
+- **Bucket repository:** created and pushed public [`bevry-vibes/scoop-bucket`](https://github.com/bevry-vibes/scoop-bucket) with topic `scoop-bucket`, `README.md`, `.gitattributes`, `bucket/ai-export.json`, `bucket/agent-detect.json`, `.github/workflows/excavator.yml`, and `.github/workflows/pull_request.yml`. Commits: `ef8b7d1` (initial manifests, README, workflows) and `6117d51` (Scoop-standard four-space manifest formatting and the LF-preserving line-ending policy). The extra `.gitattributes` and four-space formatting are small deviations from the proposed tree to match Scoop tooling and the source repositories.
+- **Manifest bootstrap:** `agent-detect` is seeded at `2026.12.22-1` and `ai-export` at `2026.12.21-3`, with SHA-256 values from the GitHub release asset digests for both `64bit` and `arm64`. `autoupdate.hash.url` points at `$baseurl/checksums.txt`.
+- **Checksum workflows:** both source repositories generate and verify `bin/checksums.txt` in the release job before publishing and in the PR/smoke job. Local `zig build dist` plus the workflow checksum shell block produced sorted two-space SHA-256 lines and passed `sha256sum -c`; `zig build test` passed in both repositories. `actionlint` passed on all workflows.
+- **Manifest validation:** both manifests pass Scoop's `schema.json` via `Test-Json`; `checkver.ps1` resolves both latest release tags. A forced autoupdate on temporary copies verified the URL substitutions and computed the expected hashes, falling back to asset hashes because the current releases predate `checksums.txt`. `get_hash_for_app` with a mock `checksums.txt` verified the `$baseurl/checksums.txt` lookup with the `#/...exe` URL fragment.
+- **Clean Scoop test (Windows x64):** in an isolated Scoop root with `main`, `bevry`, and `desert-ant` buckets:
+  - installing `bevry/ai-export` before adding `desert-ant` printed `WARN  Bucket 'desert-ant' not added. Add it with 'scoop bucket add desert-ant <repo>'.` and `Couldn't find manifest for 'desertant' from 'desert-ant' bucket.` (local Scoop 0.5.3 still exited `0` on this abort path);
+  - `scoop depends bevry/ai-export` resolved `main/sqlite`, `main/gitleaks`, `bevry/agent-detect`, `desert-ant/desertant`, then `bevry/ai-export`;
+  - `scoop install bevry/agent-detect` installed `sqlite` `3.55.0` and `agent-detect` `2026.12.22-1`; `agent-detect --version` and recipe-mode `identify` passed;
+  - `scoop install bevry/ai-export` installed `gitleaks` `8.30.1`, `desertant` `1.1.7` from upstream, and `ai-export` `2026.12.21-3`; all shims resolved and `ai-export --version`, `ai-export --help`, `agent-detect --version`, `sqlite3 --version`, `gitleaks version`, `desertant --version`, and `da --version` passed;
+  - `scoop download bevry/agent-detect --arch arm64` and `scoop download bevry/ai-export --arch arm64` both downloaded and passed hash checks;
+  - `scoop uninstall ai-export` left its dependencies installed; `scoop uninstall desertant` while `ai-export` was installed removed `desertant` but left `ai-export` installed and runnable, confirming Scoop does not block removing a dependency (redaction needs `desertant` reinstalled).
+- **Excavator workflow:** a manual `workflow_dispatch` run ([51018246175](https://github.com/bevry-vibes/scoop-bucket/actions/runs/51018246175)) completed successfully and made no commit because both manifests were current. The first new release that publishes `checksums.txt` will exercise the checksum-file update path in production.
+- **Source documentation:** both READMEs now include the Scoop install commands, dependencies, Visual C++ Redistributable note, first-use model note, and ARM64 limitation.
 
 ## Risks and mitigations
 
