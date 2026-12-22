@@ -131,8 +131,8 @@ pub fn readTuiPins(a: std.mem.Allocator, io: std.Io, env: *const std.process.Env
 
 fn readPinsQuery(a: std.mem.Allocator, io: std.Io, env: *const std.process.Environ.Map, db: []const u8) ![]const u8 {
     const exe = (try tool.find(a, io, env, null, "sqlite3")) orelse return error.SqliteUnavailable;
-    const sql = "PRAGMA busy_timeout=1000; SELECT value FROM state WHERE name='opencode.global.dat' AND key='navigation.pins';";
-    const result = exec.run(a, io, &.{ exe, "-batch", "-noheader", db, sql }, null) catch return error.RuneReadFailed;
+    const sql = "SELECT value FROM state WHERE name='opencode.global.dat' AND key='navigation.pins';";
+    const result = exec.run(a, io, &.{ exe, "-batch", "-noheader", "-cmd", ".timeout 1000", db, sql }, null) catch return error.RuneReadFailed;
     if (result.code != 0) return error.RuneReadFailed;
     return std.mem.trim(u8, result.stdout, " \t\r\n");
 }
@@ -275,7 +275,7 @@ test "TUI pin file adds and removes a session" {
     const a = arena.allocator();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const root = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] }), a);
     var env = std.process.Environ.Map.init(a);
     try env.put("HOME", root);
     try env.put("XDG_STATE_HOME", root);
@@ -296,7 +296,7 @@ test "desktop pin stores cover legacy Electron profiles and Rune channel directo
     const a = arena.allocator();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const root = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] }), a);
     var env = std.process.Environ.Map.init(a);
     try env.put("HOME", root);
     try env.put("USERPROFILE", root);
@@ -342,7 +342,7 @@ test "desktop pin stores union legacy Electron and Rune pins" {
     const a = arena.allocator();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const root = try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] });
+    const root = try std.Io.Dir.cwd().realPathFileAlloc(std.testing.io, try std.fs.path.join(a, &.{ std.testing.TmpDir.parent_dir_path, tmp.sub_path[0..] }), a);
     var env = std.process.Environ.Map.init(a);
     try env.put("HOME", root);
     try env.put("USERPROFILE", root);
