@@ -1,0 +1,26 @@
+version: 2.1
+
+jobs:
+  macos-test:
+    macos:
+      xcode: 27.3.0
+    resource_class: m4pro.medium
+    steps:
+      - checkout
+      - run:
+          name: Install PowerShell 7.7.1
+          command: |
+            mkdir -p "$HOME/.local/pwsh"
+            curl -fsSL https://github.com/PowerShell/PowerShell/releases/download/v7.7.1/powershell-7.7.1-osx-arm64.tar.gz -o "$HOME/pwsh.tar.gz"
+            tar -xzf "$HOME/pwsh.tar.gz" -C "$HOME/.local/pwsh"
+            rm "$HOME/pwsh.tar.gz"
+            echo 'export PATH="$HOME/.local/pwsh:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: unit tests (pinned Zig)
+          command: ./scripts/zig build test
+
+workflows:
+  macos:
+    when: 'pipeline.event.context.github.pr_url != ""'
+    jobs:
+      - macos-test
