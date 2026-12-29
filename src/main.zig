@@ -273,13 +273,13 @@ fn usageError(a: std.mem.Allocator, io: std.Io, message: []const u8) !u8 {
     return 2;
 }
 
-fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, current: []const u8, args: []const []const u8) !u8 {
+fn runNoise(a: std.mem.Allocator, io: std.Io, home: []const u8, env: *const std.process.Environ.Map, current: []const u8, dry_run_global: bool, args: []const []const u8) !u8 {
     var action: NoiseAction = .none;
     var only: []const u8 = "";
     var output: []const u8 = "";
     var from_harness = false;
     var from_export = false;
-    var dry_run = false;
+    var dry_run = dry_run_global;
     for (args) |arg| {
         if (std.mem.eql(u8, arg, "list")) {
             if (action != .none) return usageError(a, io, "only one noise action is allowed: list or delete");
@@ -635,7 +635,7 @@ fn mainInner(init: std.process.Init) !u8 {
             writeErr(io, "the home directory is not set\n");
             return 1;
         };
-        return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", argv[1..]);
+        return try runNoise(a, io, home, env, env.get("OPENCODE_SESSION_ID") orelse "", dry_run, argv[1..]);
     } else {
         writeOut(io, try help.withError(a, try std.fmt.allocPrint(a, "unrecognised action: {s}", .{argv[0]})));
         return 2;

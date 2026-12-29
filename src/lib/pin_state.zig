@@ -305,6 +305,7 @@ test "desktop pin stores cover legacy Electron profiles and Rune channel directo
     try env.put("APPDATA", root);
     try env.put("LOCALAPPDATA", root);
 
+    const store_root = (try platform.dataDir(a, &env, platform.currentOs())).?;
     const stores = [_][2][]const u8{
         .{ "rune-opencode", "opencode.sqlite" },
         .{ "rune-opencode.stable", "opencode.sqlite" },
@@ -315,14 +316,14 @@ test "desktop pin stores cover legacy Electron profiles and Rune channel directo
     };
     var expected: std.ArrayList([]const u8) = .empty;
     for (stores) |parts| {
-        const dir = try std.fs.path.join(a, &.{ root, parts[0] });
+        const dir = try std.fs.path.join(a, &.{ store_root, parts[0] });
         try std.Io.Dir.cwd().createDirPath(std.testing.io, dir);
-        const path = try std.fs.path.join(a, &.{ root, parts[0], parts[1] });
+        const path = try std.fs.path.join(a, &.{ store_root, parts[0], parts[1] });
         try std.Io.Dir.cwd().writeFile(std.testing.io, .{ .sub_path = path, .data = "store" });
         try expected.append(a, path);
     }
     // A directory with the matching prefix but no store file is ignored.
-    const unrelated = try std.fs.path.join(a, &.{ root, "rune-opencode.other" });
+    const unrelated = try std.fs.path.join(a, &.{ store_root, "rune-opencode.other" });
     try std.Io.Dir.cwd().createDirPath(std.testing.io, unrelated);
 
     const found = try desktopDbPaths(a, std.testing.io, &env);
@@ -354,12 +355,13 @@ test "desktop pin stores union legacy Electron and Rune pins" {
     try env.put("TMP", root);
     try env.put("TMPDIR", root);
 
-    const legacy_dir = try std.fs.path.join(a, &.{ root, "ai.opencode.desktop" });
+    const store_root = (try platform.dataDir(a, &env, platform.currentOs())).?;
+    const legacy_dir = try std.fs.path.join(a, &.{ store_root, "ai.opencode.desktop" });
     try std.Io.Dir.cwd().createDirPath(std.testing.io, legacy_dir);
-    const legacy_db = try std.fs.path.join(a, &.{ root, "ai.opencode.desktop", "drafts.sqlite" });
-    const rune_dir = try std.fs.path.join(a, &.{ root, "rune-opencode.stable" });
+    const legacy_db = try std.fs.path.join(a, &.{ store_root, "ai.opencode.desktop", "drafts.sqlite" });
+    const rune_dir = try std.fs.path.join(a, &.{ store_root, "rune-opencode.stable" });
     try std.Io.Dir.cwd().createDirPath(std.testing.io, rune_dir);
-    const rune_db = try std.fs.path.join(a, &.{ root, "rune-opencode.stable", "opencode.sqlite" });
+    const rune_db = try std.fs.path.join(a, &.{ store_root, "rune-opencode.stable", "opencode.sqlite" });
 
     const schema =
         \\CREATE TABLE state (name TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (name, key));
