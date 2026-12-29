@@ -28,6 +28,14 @@ fn readVersionFromZon(b: *std.Build) []const u8 {
     return a.dupe(u8, rest[0..end]) catch return "0.0.0";
 }
 
+fn buildRootPath(b: *std.Build, sub_path: []const u8) []const u8 {
+    const a = b.allocator;
+    if (b.root.root_dir.path) |root| return std.fs.path.join(a, &.{ root, sub_path }) catch @panic("OOM");
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const n = std.Io.Dir.cwd().realPath(b.graph.io, &buf) catch @panic("could not resolve the current directory");
+    return std.fs.path.join(a, &.{ buf[0..n], sub_path }) catch @panic("OOM");
+}
+
 pub fn build(b: *std.Build) void {
     const optimize = b.option(std.builtin.OptimizeMode, "optimize", "optimization mode") orelse .small;
     const native_target = b.standardTargetOptions(.{});
@@ -46,7 +54,29 @@ pub fn build(b: *std.Build) void {
         }),
     });
     native_exe.root_module.addImport("build_options", build_options.createModule());
-    b.installArtifact(native_exe);
+    const native_install = b.addInstallArtifact(native_exe, .{});
+    b.getInstallStep().dependOn(&native_install.step);
+
+    // Default native install: link the installed binary into the developer's bin directory
+    // (XDG_BIN_HOME, else ~/.local/bin) when no entry exists there. Never runs for cross-target
+    // builds, tests, dist, or dev steps.
+    if (native_target.query.isNative()) {
+        const symlink_helper = b.addExecutable(.{
+            .name = "local-bin-symlink",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("scripts/local-bin-symlink.zig"),
+                .target = b.graph.host,
+                .optimize = .small,
+                .strip = true,
+            }),
+        });
+        const exe_name = if (native_target.result.os.tag == .windows) "ai-export.exe" else "ai-export";
+        const link_step = b.addRunArtifact(symlink_helper);
+        link_step.has_side_effects = true;
+        link_step.addArg(buildRootPath(b, b.fmt("zig-out/bin/{s}", .{exe_name})));
+        link_step.step.dependOn(&native_install.step);
+        b.getInstallStep().dependOn(&link_step.step);
+    }
 
     const test_exe = b.addTest(.{
         .root_module = b.createModule(.{

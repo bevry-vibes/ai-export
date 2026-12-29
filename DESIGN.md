@@ -371,6 +371,8 @@ Build with Zig 0.17.0:
 
 The compiler pin lives in `build.zig.zon`. `dist` cross-compiles the six release targets.
 
+The default native build also links the installed binary into the developer's bin directory: `XDG_BIN_HOME` when set and non-empty, otherwise `~/.local/bin` on Unix or `%USERPROFILE%\.local\bin` on Windows. It creates the directory when needed and never overwrites an existing entry (a regular file, directory, symlink, or dangling symlink): an existing installed `ai-export` — from Homebrew or any other installer — keeps precedence, and the local link is skipped. To use the local build instead, remove that entry or point `XDG_BIN_HOME` at a directory earlier on `PATH`. `zig build test`, `zig build dist`, cross-target builds (`-Dtarget=...`), and the release workflows do not touch this directory. On Windows, a user without Developer Mode or administrator rights gets a warning naming the `mklink` command instead of a failed build.
+
 ## exit status registry
 
 The canonical exit statuses for `ai-export`.

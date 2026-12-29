@@ -17,7 +17,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            command: ./scripts/zig build test
+            command: ./scripts/zig build test && ./scripts/test-local-bin-symlink.sh
           - os: windows-latest
             command: pwsh -NoProfile -File scripts/zig.ps1 build test
     runs-on: ${{ matrix.os }}

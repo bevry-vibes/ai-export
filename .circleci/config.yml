@@ -18,6 +18,9 @@ jobs:
       - run:
           name: unit tests (pinned Zig)
           command: ./scripts/zig build test
+      - run:
+          name: local bin symlink integration tests
+          command: ./scripts/test-local-bin-symlink.sh
 
 workflows:
   macos:
