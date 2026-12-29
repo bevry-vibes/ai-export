@@ -130,6 +130,10 @@ test "noise filters fixture capture commands regardless of response count" {
     messages[2] = .{ .role = "assistant", .content = "Command succeeded. Let me verify what it produced." };
     messages[3] = .{ .role = "assistant", .content = "Result: success." };
     try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "run `agent-detect-dev fixtures capture` in the current working directory and report its stdout, stderr, and exit status" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
+    messages[0] = .{ .role = "user", .content = "run `/Users/balupton/Projects/vibes/agent-detect/zig-out/bin/agent-detect-dev fixtures capture` in the current working directory and report its stdout, stderr, and exit status" };
+    try testing.expect(noise.match(a, testSession("opencode", messages)) != null);
 }
 
 test "noise ignores a discussion that merely mentions fixture capture" {
