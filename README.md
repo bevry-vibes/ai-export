@@ -44,16 +44,23 @@ scoop install bevry/ai-export
 
 The `desert-ant` bucket provides `desertant` and `da`; the package depends on it, on `main/sqlite`, `main/gitleaks`, and `agent-detect`. Desert Ant needs the Microsoft Visual C++ Redistributable (`scoop bucket add extras` then `scoop install extras/vcredist2022`, or `winget install Microsoft.VCRedist.2015+.x64`). Its model weights download on first use; `desertant doctor` shows readiness and `da init` picks a model. The upstream `desertant` manifest has only a `64bit` entry: Windows 11 ARM64 uses x64 emulation, Windows 10 ARM64 is not covered, and the raw binaries above remain available for both architectures.
 
-**Homebrew (macOS Apple silicon and Linux).** [Homebrew](https://brew.sh/) installs the prebuilt binary together with `sqlite`, `gitleaks`, `agent-detect`, and the upstream Desert Ant CLI:
+**Homebrew (macOS Apple silicon and Linux).** [Homebrew](https://brew.sh/) installs the prebuilt binary together with `sqlite`, `gitleaks`, and `agent-detect` (and, on Apple silicon macOS, the upstream Desert Ant CLI):
 
 ```sh
 brew trust bevry-vibes/tap
-brew tap desert-ant-labs/tap
-brew trust desert-ant-labs/tap
 brew install bevry-vibes/tap/ai-export
 ```
 
-Homebrew requires non-official taps to be trusted before loading their formulae; `brew trust bevry-vibes/tap` covers the tap, and the upstream `desert-ant-labs/tap` provides `desertant` and `da` (tap it explicitly, because `brew install` does not tap a dependency's third-party tap on its own, then trust it). Installing only `bevry-vibes/tap/ai-export` trusts that formula but not its dependencies, so trust both taps first. The formula supports Apple silicon macOS (macOS 15 Sequoia or newer) and Linux on x86_64 and arm64 via [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (Tier 1: Ubuntu 24.04 or newer, glibc 2.39 or newer). Intel macOS is not supported by the tap; use the raw `ai-export-macos-x86_64` binary above. `sqlite` is keg-only on macOS, so the formula's wrapper adds `sqlite3` to `PATH`. Desert Ant model weights download on first use; `desertant doctor` shows readiness and `da init` picks a model. The raw binaries above remain available as the fallback for Intel macOS, older Linux, and musl systems.
+On Apple silicon macOS, `ai-export` also depends on the upstream `desert-ant-labs/tap/desertant` formula. `brew install` does not tap another third-party tap on its own, so tap and trust it first:
+
+```sh
+brew tap desert-ant-labs/tap
+brew trust desert-ant-labs/tap
+```
+
+Homebrew requires non-official taps to be trusted before loading their formulae. Installing only `bevry-vibes/tap/ai-export` trusts that formula but not its dependencies, so trust the tap first as shown. The formula supports Apple silicon macOS (macOS 15 Sequoia or newer) and Linux on x86_64 and arm64 via [Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) (Tier 1: Ubuntu 24.04 or newer, glibc 2.39 or newer). Intel macOS is not supported by the tap; use the raw `ai-export-macos-x86_64` binary above. `sqlite` is keg-only on macOS, so the formula's wrapper adds `sqlite3` to `PATH`.
+
+On Linux, the formula does not yet install the Desert Ant CLI: the upstream `desertant` Homebrew formula declares a top-level `depends_on macos: :sonoma` requirement that Homebrew 7 rejects on Linux. Install Desert Ant for companion redaction and titles with its installer (`curl -fsSL https://desertant.com/install.sh | sh`); its model weights download on first use, `desertant doctor` shows readiness, and `da init` picks a model. The raw binaries above remain available as the fallback for Intel macOS, older Linux, and musl systems.
 
 **Dependencies.** [agent-detect](https://github.com/bevry-vibes/agent-detect) resolves provider and model identities. `sqlite3` on PATH reads database-backed harness stores. `ai-export companion` needs [gitleaks](https://github.com/gitleaks/gitleaks) and the [Desert Ant CLI](https://github.com/Desert-Ant-Labs/desert-ant-cli) 1.0.0 or newer to redact and title new entries; missing Desert Ant Title leaves entries untitled with a warning. `ai-export view` and `ai-export inspect` do not redact or title by default. Zip archives are read by the binary itself, so `unzip` is not required. The release binary needs no Zig toolchain.
 
